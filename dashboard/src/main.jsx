@@ -1,16 +1,18 @@
-import './lib/apiFetchSetup.js'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
-import App from './App'
-import '@xterm/xterm/css/xterm.css'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import App from './App.jsx'
 import './styles/tailwind.css'
-import './styles/theme.css'
+import './styles/tokens.css'
+import './styles/app.css'
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter><App /></BrowserRouter>
+    </QueryClientProvider>
   </React.StrictMode>
 )

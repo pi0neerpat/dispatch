@@ -19,6 +19,9 @@ config.local.json
 
 # Dashboard build output
 dashboard/dist/
+dashboard/playwright-report/
+dashboard/test-results/
+/staging/
 
 # Yarn (using node-modules linker, no need to check in state)
 dashboard/.yarn/install-state.gz
