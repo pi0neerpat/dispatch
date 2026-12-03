@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Input, Modal } from './ui/index.jsx'
+import { Button, Input, Modal } from './ui/index.jsx'
 
 export default function CommandPalette({ tabs, onClose }) {
   const [query, setQuery] = useState('')
@@ -8,7 +8,7 @@ export default function CommandPalette({ tabs, onClose }) {
     <div className="stack">
       <Input aria-label="Filter tabs" value={query} onChange={(event) => setQuery(event.target.value)} />
       {tabs.filter(({ label }) => label.toLowerCase().includes(query.toLowerCase())).map(({ id, label }) =>
-        <Link className="button button--outline" key={id} to={`/${id}`} onClick={onClose}>{label}</Link>)}
+        <Button asChild key={id}><Link to={`/${id}`} onClick={onClose}>{label}</Link></Button>)}
     </div>
   </Modal>
 }

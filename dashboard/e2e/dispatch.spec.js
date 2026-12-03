@@ -27,6 +27,11 @@ test('AS3: the navigation and routes follow the tab registry', async ({ page, di
   const nav = page.getByRole('navigation', { name: 'Main navigation' })
   await expect(nav.getByRole('link')).toHaveText(['Overview', 'Staging', 'Inbox'])
   await expect(page.getByRole('region', { name: 'Staging board' })).toBeVisible()
+  await nav.getByRole('link', { name: 'Overview' }).click()
+  const map = page.getByRole('img', { name: 'cwf system map' })
+  await expect(map.locator('rect').first()).toHaveCSS('rx', '20px')
+  await map.evaluate((svg) => svg.style.setProperty('--map-radius-pill', '18px'))
+  await expect(map.locator('rect').first()).toHaveCSS('rx', '18px')
 
   // Add one entry to the real registry through Vite, without changing checkout files.
   const vite = await createServer({
@@ -152,8 +157,9 @@ test('AS13 and AS16: dependencies and dispatched status follow the collector tas
   dispatch.setSnapshot([{ key: `fixture__repo/dispatch-${slug}`, state: 'implementing', pr: 42 }])
   await expect(card.getByText('implementing', { exact: true })).toBeVisible()
   await expect(card.getByText('PR #42', { exact: true })).toBeVisible()
-  dispatch.setSnapshot([{ key: `fixture__repo/dispatch-${slug}`, state: 'done', pr: 42 }])
+  dispatch.setSnapshot([], [{ key: `fixture__repo/dispatch-${slug}`, state: 'done', pr: 42 }])
   await expect(card.getByText('done', { exact: true })).toBeVisible()
+  await expect(card.getByText('PR #42', { exact: true })).toBeVisible()
   await expect(dependent).not.toHaveAttribute('data-dimmed', '')
   await expect(dependent.getByText('needs Foundation work')).toHaveCount(0)
 })

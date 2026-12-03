@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { appendFileSync, closeSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expandHome } from './config.js'
-import { taskFor } from './cwf.js'
+import { taskFor } from '../src/lib/cwfSnapshot.js'
 import { localDate } from './drafts.js'
 import { cwfEnv, failure, httpError, run } from './process.js'
 
@@ -65,7 +65,7 @@ export function dispatcher(config, drafts, readSnapshot, now = () => new Date())
       writeSpec(path, text)
       const active = drafts.update(slug, { cwf_task, spec_path: path })
       await run(config.cwfBin, ['init', '--repo-dir', repo.path, '--spec', path, '--task-id', cwf_task,
-        '--reviewer', 'cubic', '--phase-harness', 'review=codex', '--codex-home', expandHome('~/.codex-bravo'),
+        '--reviewer', 'cubic', '--phase-harness', 'review=codex', '--codex-home', expandHome('~/.codex-bravo'), '--start',
         ...(repo.cwfInit ?? [])], { cwd: repo.path, env: cwfEnv(config) })
       return finish(active, path, date)
     } catch (error) {
@@ -88,7 +88,7 @@ export function dispatcher(config, drafts, readSnapshot, now = () => new Date())
       if (draft.stage === 'drafting') drafts.update(draft.slug, { stage: 'blocked', error: 'Spec: interrupted' })
       if (draft.stage !== 'dispatching') continue
       current ??= await readSnapshot().catch(() => ({}))
-      const task = taskFor(current.tasks ? current : null, draft.cwf_task)
+      const task = taskFor(current, draft.cwf_task)
       if (task) drafts.update(draft.slug, { stage: 'dispatched', spec_path: draft.spec_path || task.spec_path || null, error: null })
       else drafts.update(draft.slug, { stage: 'blocked', error: 'interrupted' })
     }

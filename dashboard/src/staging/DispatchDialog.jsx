@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Input, Modal } from '../components/ui/index.jsx'
+import { Button, Input, Modal, NativeSelect } from '../components/ui/index.jsx'
 
 export default function DispatchDialog({ draft, repos, submit, close }) {
   const [repo, setRepo] = useState(draft.repo ?? '')
@@ -20,10 +20,10 @@ export default function DispatchDialog({ draft, repos, submit, close }) {
   return <Modal open onOpenChange={(open) => { if (!open) close() }} title={draft.title} description="Dispatch to a repository now or schedule a start.">
     <form className="stack" onSubmit={dispatch}>
       <label className="stack tight">Repository
-        <select className="control" value={repo} onChange={(event) => setRepo(event.target.value)} required>
+        <NativeSelect value={repo} onChange={(event) => setRepo(event.target.value)} required>
           <option value="">Select a repo</option>
           {repos.map(({ name }) => <option key={name}>{name}</option>)}
-        </select>
+        </NativeSelect>
       </label>
       <label className="stack tight">Start time (optional)
         <Input type="datetime-local" value={startAt} onChange={(event) => setStartAt(event.target.value)} />

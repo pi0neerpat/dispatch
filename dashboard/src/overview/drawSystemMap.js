@@ -9,14 +9,14 @@ export function drawSystemMap(s, defaults) {
   const el=(t,a,txt)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(txt != null)e.textContent=String(txt);s.appendChild(e);return e};
   s.innerHTML = '<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--map-muted)"/></marker><marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--map-cwf)"/></marker></defs>';
   const T=(x,y,txt,fill="var(--map-muted)",size=11,extra={})=>el("text",{x,y,fill,"font-size":size,...extra},txt);
-  const major=(x,y,w,h,label)=>{el("rect",{x,y,width:w,height:h,rx:8,fill:"var(--map-major)",stroke:"var(--map-major-stroke)","stroke-width":2});
+  const major=(x,y,w,h,label)=>{el("rect",{x,y,width:w,height:h,style:"rx:var(--map-radius-section)",fill:"var(--map-major)",stroke:"var(--map-major-stroke)","stroke-width":2});
     T(x+w-14,y+22,label,"var(--map-muted)",13,{"font-weight":700,"text-anchor":"end","letter-spacing":"1.5"})};
-  const minor=(x,y,w,h,label)=>{el("rect",{x,y,width:w,height:h,rx:6,fill:"var(--map-minor)",stroke:"var(--map-minor-stroke)","stroke-dasharray":"5 4"});
+  const minor=(x,y,w,h,label)=>{el("rect",{x,y,width:w,height:h,style:"rx:var(--map-radius-panel)",fill:"var(--map-minor)",stroke:"var(--map-minor-stroke)","stroke-dasharray":"5 4"});
     T(x+10,y+16,label,"var(--map-subtle)",10,{"letter-spacing":"1"})};
   const lineColor=l=>l.startsWith("☐")?C.you:l.startsWith("⚠")?C.warn:l.startsWith("·")?"var(--map-dim)":"var(--map-text)";
   // box: who = you|cwf|ext|warn ; head = harness tag or role line
   const box=(x,y,w,h,title,who,lines=[],head)=>{const c=C[who];
-    el("rect",{x,y,width:w,height:h,rx:5,fill:FILL[who],stroke:c,"stroke-width":1.5});
+    el("rect",{x,y,width:w,height:h,style:"rx:var(--map-radius-node)",fill:FILL[who],stroke:c,"stroke-width":1.5});
     T(x+10,y+20,title,who==="you"?"var(--map-you-text)":"var(--map-strong)",12,{"font-weight":700,"letter-spacing":"1"});
     let y0=y+38; if(head){T(x+10,y0,head[0],C[head[0]]||c,11,{"font-weight":700});if(head[1])T(x+10+head[0].length*7+8,y0,head[1],"var(--map-muted)",11);y0+=20}
     lines.forEach((l,i)=>T(x+10,y0+i*15,l,lineColor(l),11))};
@@ -26,14 +26,14 @@ export function drawSystemMap(s, defaults) {
     if(label)T(lx,ly,label,"var(--map-cwf)",10,{"font-style":"italic",opacity:.85})};
 
   // ── TOP: you, alerts, legend
-  el("rect",{x:40,y:36,width:110,height:40,rx:20,fill:FILL.you,stroke:C.you,"stroke-width":1.5});
+  el("rect",{x:40,y:36,width:110,height:40,style:"rx:var(--map-radius-pill)",fill:FILL.you,stroke:C.you,"stroke-width":1.5});
   T(95,61,"YOU","var(--map-you-text)",13,{"font-weight":700,"text-anchor":"middle"});
   major(200,14,600,90,"ALERTS");
   box(215,32,190,58,"Telegram","cwf",["→ your phone · sends demos"]);
   box(430,32,240,58,"Inbox","cwf",["lanes: review · stuck · decide"]);
   arrow("430,61 405,61"); arrow("215,56 150,56");
   [["you","you act"],["cwf","cwf runs it"],["ext","external service"]].forEach(([k,l],i)=>{
-    el("rect",{x:1020+i*120,y:44,width:14,height:14,rx:3,fill:FILL[k],stroke:C[k],"stroke-width":1.5});T(1040+i*120,56,l,"var(--map-external)",11)});
+    el("rect",{x:1020+i*120,y:44,width:14,height:14,style:"rx:var(--map-radius-legend)",fill:FILL[k],stroke:C[k],"stroke-width":1.5});T(1040+i*120,56,l,"var(--map-external)",11)});
   el("line",{x1:1020,y1:80,x2:1050,y2:80,stroke:C.cwf,"stroke-dasharray":"4 3"});T(1058,84,"supervisor control","var(--map-external)",11);
   el("line",{x1:1200,y1:80,x2:1230,y2:80,stroke:C.line,"stroke-width":1.5});T(1238,84,"task flow","var(--map-external)",11);
 
@@ -42,7 +42,7 @@ export function drawSystemMap(s, defaults) {
   box(40,148,300,114,"SETUP","you",["git clone <remote> <repo>-<slug>","git switch -c <feature> origin/main","write spec → cwf init --reviewer …","· improvement tasks: runner clones"],["you","+ manager session"]);
   arrow("95,76 95,148");
   // supervisor hub
-  el("rect",{x:420,y:148,width:440,height:84,rx:8,fill:"var(--map-supervisor)",stroke:C.cwf,"stroke-width":2.5});
+  el("rect",{x:420,y:148,width:440,height:84,style:"rx:var(--map-radius-section)",fill:"var(--map-supervisor)",stroke:C.cwf,"stroke-width":2.5});
   T(438,176,"SUPERVISOR","var(--map-strong)",16,{"font-weight":700,"letter-spacing":"2"});
   T(580,176,"cwf watch · scan every 30s","var(--map-cwf)",11);
   T(438,198,"starts eligible phases · ingests handoffs","var(--map-text)",11);
@@ -92,7 +92,7 @@ export function drawSystemMap(s, defaults) {
 
   // ── CONFIG: text without a defaults API field describes policy or local setup (static).
   const LH=21;
-  const card=(x,y,w,h,label)=>{el("rect",{x,y,width:w,height:h,rx:6,fill:"var(--map-minor)",stroke:"var(--map-minor-stroke)"});
+  const card=(x,y,w,h,label)=>{el("rect",{x,y,width:w,height:h,style:"rx:var(--map-radius-panel)",fill:"var(--map-minor)",stroke:"var(--map-minor-stroke)"});
     T(x+14,y+24,label,"var(--map-heading)",12,{"font-weight":700,"letter-spacing":"1.5"});
     el("line",{x1:x+14,y1:y+33,x2:x+w-14,y2:y+33,stroke:"var(--map-minor-stroke)"})};
   const cfg=(x,y,w,h,label,rows,kw=110)=>{card(x,y,w,h,label);

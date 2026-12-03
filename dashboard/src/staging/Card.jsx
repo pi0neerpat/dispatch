@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useDraggable } from '@dnd-kit/core'
 import { GripVertical, Pencil } from 'lucide-react'
-import { Badge, Button, Input, Textarea } from '../components/ui/index.jsx'
+import { Badge, Button, Checkbox, Input, NativeSelect, Textarea } from '../components/ui/index.jsx'
+import { taskFor } from '../lib/cwfSnapshot.js'
 
-export default function Card({ draft, repos, cards, taskFor, change, review, dispatch }) {
+export default function Card({ draft, repos, cards, snapshot, change, review, dispatch }) {
   const { slug, stage, repo, mode, title, start_at: startAt } = draft
   const [rename, setRename] = useState(null)
   const [localIdea, setLocalIdea] = useState(null)
@@ -20,10 +21,10 @@ export default function Card({ draft, repos, cards, taskFor, change, review, dis
   })
   const unmet = draft.needs.flatMap((id) => {
     const needed = cards.find((card) => card.slug === id)
-    const task = taskFor(needed?.cwf_task)
+    const task = taskFor(snapshot, needed?.cwf_task)
     return ['cleanup', 'done'].includes(task?.state) ? [] : [{ id, needed }]
   })
-  const task = taskFor(draft.cwf_task)
+  const task = taskFor(snapshot, draft.cwf_task)
 
   function flushIdea() {
     clearTimeout(timer.current)
@@ -83,8 +84,8 @@ export default function Card({ draft, repos, cards, taskFor, change, review, dis
       <summary>Dependencies</summary>
       <div className="stack tight">
         {cards.filter((card) => card.slug !== slug).map((card) => <label key={card.slug} className="row">
-          <input type="checkbox" checked={draft.needs.includes(card.slug)} onChange={(event) => {
-            const needs = event.target.checked ? [...draft.needs, card.slug] : draft.needs.filter((id) => id !== card.slug)
+          <Checkbox checked={draft.needs.includes(card.slug)} onCheckedChange={(checked) => {
+            const needs = checked ? [...draft.needs, card.slug] : draft.needs.filter((id) => id !== card.slug)
             void act(() => patch({ needs }))
           }} />{card.title}
         </label>)}
@@ -92,22 +93,22 @@ export default function Card({ draft, repos, cards, taskFor, change, review, dis
     </details>}
     {stage === 'idea' && !startAt && <>
       <label className="row">Mode
-        <select className="control mode-select" value={mode} onChange={(event) => {
+        <NativeSelect className="w-fit" value={mode} onChange={(event) => {
           const mode = event.target.value
           void act(() => patch({ mode }))
         }}>
           <option value="direct">Direct</option>
           <option value="spec-first">Spec-first</option>
-        </select>
+        </NativeSelect>
       </label>
       {specMode && <label className="stack tight">Repository
-        <select className="control" value={repo ?? ''} onChange={(event) => {
+        <NativeSelect value={repo ?? ''} onChange={(event) => {
           const repo = event.target.value || null
           void act(() => patch({ repo }))
         }}>
           <option value="">Select a repo</option>
           {repos.map(({ name }) => <option key={name}>{name}</option>)}
-        </select>
+        </NativeSelect>
       </label>}
     </>}
     {startAt && ['idea', 'review'].includes(stage) && <p>Scheduled for {new Date(startAt).toLocaleString()} · {repo}</p>}

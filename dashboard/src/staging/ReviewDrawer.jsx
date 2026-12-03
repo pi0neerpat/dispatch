@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { api } from '../lib/api.js'
-import { Button, Modal, Textarea } from '../components/ui/index.jsx'
+import { Button, Modal, NativeSelect, Textarea } from '../components/ui/index.jsx'
 import InlineComments from './InlineComments.jsx'
 
 export default function ReviewDrawer({ draft, close, revise, approve }) {
@@ -37,11 +37,11 @@ export default function ReviewDrawer({ draft, close, revise, approve }) {
     <div className="review-grid">
       <div className="stack">
         <label className="row">Version
-          <select className="control version-select" value={version} onChange={(event) => {
+          <NativeSelect className="w-fit" value={version} onChange={(event) => {
             setVersion(Number(event.target.value)); setSelection('')
           }}>
             {draft.versions.map((v) => <option value={v} key={v}>v{v}</option>)}
-          </select>
+          </NativeSelect>
         </label>
         {spec.isPending ? <p role="status">Loading spec…</p> : spec.isError ? <p role="alert">{spec.error.message}</p> :
           <article className="markdown" aria-label="Spec text" tabIndex={0} onMouseUp={select} onKeyUp={select}>

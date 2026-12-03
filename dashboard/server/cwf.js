@@ -17,8 +17,6 @@ export async function snapshot(config) {
   return value
 }
 
-export const taskFor = (snapshot, id) => id && snapshot?.tasks.find((task) => task.key?.endsWith(`/${id}`))
-
 export function router(config, readSnapshot) {
   return Router()
     .get('/cwf/defaults', route(async (_req, res) => res.json(await readDefaults(config))))

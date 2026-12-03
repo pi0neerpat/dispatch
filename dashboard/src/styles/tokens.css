@@ -11,6 +11,7 @@
   --danger: #ffaea8;
   --warning: #ffd899;
   --scrim: #07090bd1;
+  --radius-sm: 0.25rem;
   --radius: 0.55rem;
   --radius-pill: 999px;
   --space-1: 0.25rem;
@@ -20,6 +21,11 @@
   --space-5: 1.5rem;
   --space-6: 2rem;
   --font-mono: ui-monospace, monospace;
+  --map-radius-legend: 3px;
+  --map-radius-node: 5px;
+  --map-radius-panel: 6px;
+  --map-radius-section: 8px;
+  --map-radius-pill: 20px;
   --map-you: #5fc8e8;
   --map-codex: var(--map-you);
   --map-cwf: #3ddc84;

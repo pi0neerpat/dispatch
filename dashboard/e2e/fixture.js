@@ -29,7 +29,7 @@ export const test = base.extend({
     `)
     fake(paths.cwfBin, `
       const args = process.argv.slice(2);
-      if (args[0] === 'init' && args.includes('--codex-home')) process.exit(0)
+      if (args[0] === 'init' && args.includes('--codex-home') && args.includes('--start')) process.exit(0)
       process.exit(1)
     `)
     const { app, initialize } = createApp(loadConfig(paths.root, local))
@@ -39,7 +39,7 @@ export const test = base.extend({
     await initialize()
     const url = `http://127.0.0.1:${server.address().port}`
     try {
-      await use({ ...paths, url, setSnapshot: (tasks) => writeFileSync(snapshot, JSON.stringify({ tasks })) })
+      await use({ ...paths, url, setSnapshot: (tasks, cleared = []) => writeFileSync(snapshot, JSON.stringify({ tasks, cleared })) })
     } finally {
       for (const fn of cleanup.reverse()) await fn()
     }

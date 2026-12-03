@@ -30,7 +30,7 @@ test('AS14: R17 dispatch with fake cwf verifies exact argv, lock, file and activ
   const path = join(repo, 'plans', '2026-06-01-wire-the-dashboard-spec.md')
   assert.deepEqual(argv(), [[
     'init', '--repo-dir', repo, '--spec', path, '--task-id', id(draft), '--reviewer', 'cubic',
-    '--phase-harness', 'review=codex', '--codex-home', join(homedir(), '.codex-bravo'), '--part', 'first',
+    '--phase-harness', 'review=codex', '--codex-home', join(homedir(), '.codex-bravo'), '--start', '--part', 'first',
   ]])
   assert.equal(result.cwf_task, id(draft))
   assert.equal(result.stage, 'dispatched')
@@ -39,11 +39,11 @@ test('AS14: R17 dispatch with fake cwf verifies exact argv, lock, file and activ
   assert.equal(readFileSync(join(config.root, 'activity-log.md'), 'utf8').trim(), '- 2026-06-01 dispatched "Wire the dashboard" → fixture')
 })
 
-test('AS14: failure saves the stderr tail; explicit Retry does not re-init an observed task', async (t) => {
+test('AS14: failure saves the stderr tail; explicit Retry does not re-init a cleared task', async (t) => {
   const config = fixture(t)
   const argv = init(config, true)
-  const tasks = []
-  const { request, schedule } = await serveTest(t, config, { now, readSnapshot: async () => ({ tasks }) })
+  const cleared = []
+  const { request, schedule } = await serveTest(t, config, { now, readSnapshot: async () => ({ tasks: [], cleared }) })
   const draft = await request('/drafts', 'POST', { idea: 'Failed dispatch' }, 201)
   const endpoint = `/drafts/${draft.slug}/dispatch`
   const result = await request(endpoint, 'POST', { repo: 'fixture', start_at: '2026-05-31T12:00' })
@@ -52,7 +52,7 @@ test('AS14: failure saves the stderr tail; explicit Retry does not re-init an ob
   assert.ok(result.error.length < 1700)
   await schedule.tick()
   assert.equal(argv().length, 1)
-  tasks.push(observed(draft))
+  cleared.push(observed(draft, 'done'))
   assert.equal((await request(endpoint, 'POST', {})).stage, 'dispatched')
   assert.equal(argv().length, 1)
 })
@@ -60,16 +60,19 @@ test('AS14: failure saves the stderr tail; explicit Retry does not re-init an ob
 test('AS14: startup reconciles stale dispatches and only retries an absent task', async (t) => {
   const config = fixture(t)
   const argv = init(config)
-  let found, missing
-  const { request, drafts, schedule } = await serveTest(t, config, { now, readSnapshot: async () => ({ tasks: [observed(found)] }) }, (drafts) => {
+  let found, cleared, missing
+  const readSnapshot = async () => ({ tasks: [observed(found)], cleared: [observed(cleared, 'done')] })
+  const { request, drafts, schedule } = await serveTest(t, config, { now, readSnapshot }, (drafts) => {
     found = drafts.create('Found in snapshot')
+    cleared = drafts.create('Cleared in snapshot')
     missing = drafts.create('Missing from snapshot')
-    for (const draft of [found, missing]) {
+    for (const draft of [found, cleared, missing]) {
       drafts.update(draft.slug, { stage: 'dispatching', cwf_task: id(draft), start_at: '2026-05-31T12:00', repo: 'fixture' })
       writeFileSync(drafts.path(draft.slug, '.dispatch.lock'), '0')
     }
   })
   assert.equal(drafts.get(found.slug).stage, 'dispatched')
+  assert.equal(drafts.get(cleared.slug).stage, 'dispatched')
   assert.equal(drafts.get(missing.slug).stage, 'blocked')
   assert.equal(drafts.get(missing.slug).error, 'interrupted')
   const active = drafts.create('Already in progress')
@@ -99,4 +102,5 @@ test('AS15: future start changes only repo and time; startup dispatches an overd
   assert.equal(drafts.get(past.slug).stage, 'dispatched')
   assert.equal(readFileSync(drafts.get(past.slug).spec_path, 'utf8'), '# Reviewed v2\n')
   assert.equal(argv().length, 1)
+  assert.ok(argv()[0].includes('--start'))
 })

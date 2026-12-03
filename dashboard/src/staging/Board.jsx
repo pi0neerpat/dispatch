@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { DndContext, useDroppable } from '@dnd-kit/core'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api.js'
+import { taskFor } from '../lib/cwfSnapshot.js'
 import CaptureBox from './CaptureBox.jsx'
 import Card from './Card.jsx'
 import DispatchDialog from './DispatchDialog.jsx'
@@ -32,7 +33,6 @@ export default function Board() {
   const cards = drafts.data ?? []
   const snapshot = useQuery({ queryKey: ['snapshot'], queryFn: () => api('/cwf/snapshot'),
     enabled: cards.some(({ cwf_task }) => cwf_task), refetchInterval: 5000 })
-  const taskFor = (id) => id && snapshot.data?.tasks.find(({ key }) => key?.endsWith(`/${id}`))
   const repos = config.data?.repos ?? []
   const current = cards.find(({ slug }) => slug === dialog?.slug)
 
@@ -69,7 +69,7 @@ export default function Board() {
         {columns.map(([id, title, stages]) => <Column key={id} id={id} title={title}>
           {id === 'idea' && <CaptureBox create={(idea) => change(null, '', { idea })} />}
           {cards.filter(({ stage }) => stages.includes(stage)).map((draft) => <Card key={draft.slug}
-            draft={draft} repos={repos} cards={cards} taskFor={taskFor} change={change}
+            draft={draft} repos={repos} cards={cards} snapshot={snapshot.data} change={change}
             review={() => setDialog({ slug: draft.slug, type: 'review' })}
             dispatch={() => setDialog({ slug: draft.slug, type: 'dispatch' })} />)}
         </Column>)}
