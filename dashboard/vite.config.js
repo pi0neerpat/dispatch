@@ -1,43 +1,14 @@
-import { defineConfig, createLogger, loadEnv } from 'vite'
+import { fileURLToPath } from 'node:url'
+import { defineConfig } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import { loadConfig } from './server/config.js'
 
-const logger = createLogger()
-const originalError = logger.error.bind(logger)
-logger.error = (msg, opts) => {
-  if (typeof msg === 'string' && msg.includes('proxy') && msg.includes('socket error')) return
-  originalError(msg, opts)
-}
-
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '')
-  const dispatchApiKey = env.DISPATCH_API_KEY || ''
-
-  return {
-    plugins: [react(), tailwindcss()],
-    customLogger: logger,
-    server: {
-      proxy: {
-        '/api': {
-          target: 'http://localhost:3747',
-          configure: (proxy) => {
-            proxy.on('proxyReq', (proxyReq) => {
-              if (dispatchApiKey) proxyReq.setHeader('X-API-Key', dispatchApiKey)
-            })
-            proxy.on('error', () => {})
-          },
-        },
-        '/ws': {
-          target: 'ws://localhost:3747',
-          ws: true,
-          configure: (proxy) => {
-            proxy.on('proxyReqWs', (proxyReq) => {
-              if (dispatchApiKey) proxyReq.setHeader('X-API-Key', dispatchApiKey)
-            })
-            proxy.on('error', () => {})
-          },
-        },
-      },
-    },
-  }
-})
+export default defineConfig(({ command }) => ({
+  plugins: [react(), tailwindcss()],
+  resolve: { alias: { uebersicht: fileURLToPath(new URL('./src/widgets/uebersicht-shim.js', import.meta.url)) } },
+  server: command === 'serve' ? {
+    host: '127.0.0.1',
+    proxy: { '/api': `http://127.0.0.1:${loadConfig(undefined, process.env.DISPATCH_CONFIG_LOCAL).port}` },
+  } : undefined,
+}))
