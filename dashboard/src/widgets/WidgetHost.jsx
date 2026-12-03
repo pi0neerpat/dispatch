@@ -1,6 +1,6 @@
 import { Component, useEffect, useReducer } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { run } from './uebersicht-shim.js'
+import { runWidgetCommand } from './uebersicht-shim.js'
 
 class WidgetBoundary extends Component {
   state = { failed: false }
@@ -12,7 +12,7 @@ function Widget({ widget, name }) {
   const [state, dispatch] = useReducer((current, event) => widget.updateState?.(event, current) ?? current,
     widget.initialState ?? { output: '', error: null })
   const { data } = useQuery({ queryKey: ['widget-command', name], enabled: Boolean(widget.command),
-    queryFn: async () => ({ ...(await run(widget.command)), type: 'UB/COMMAND_RAN' }),
+    queryFn: async () => ({ ...(await runWidgetCommand(widget.command)), type: 'UB/COMMAND_RAN' }),
     refetchInterval: widget.refreshFrequency || false, refetchIntervalInBackground: true, structuralSharing: false })
   useEffect(() => { if (data) dispatch(data) }, [data])
   return <div className="widget-body">{widget.render(widget.updateState ? state : (data ?? state), dispatch)}

@@ -58,18 +58,24 @@ test('AS5: an Übersicht fixture receives refreshed output and can run an action
   mkdirSync(widget)
   fake(collect, `const file = ${JSON.stringify(count)};
     const count = fs.existsSync(file) ? Number(fs.readFileSync(file, 'utf8')) + 1 : 1;
-    fs.writeFileSync(file, String(count)); process.stdout.write(String(count));`)
-  writeFileSync(action, `import sys\nwith open(${JSON.stringify(actionLog)}, 'w') as f: f.write(sys.argv[1])\nprint('Action ran')\n`)
+    fs.writeFileSync(file, String(count)); process.stdout.write(String(count));
+    if (count >= 3) { console.error('Collection failed'); process.exitCode = 1; }`)
+  writeFileSync(action, `import sys\nif sys.argv[1] == 'fail': sys.exit('Action failed')\nwith open(${JSON.stringify(actionLog)}, 'w') as f: f.write(sys.argv[1])\nprint('Action ran')\n`)
   writeFileSync(join(widget, 'index.jsx'), `
     import { React, css, run } from 'uebersicht'
     export const command = ${JSON.stringify(`"${collect}"`)}
     export const refreshFrequency = 2200
     export const initialState = { output: 'waiting', action: '' }
     export const updateState = (event, state) => event.type === 'UB/COMMAND_RAN'
-      ? { ...state, output: event.output.trim() } : { ...state, action: event.output.trim() }
+      ? { ...state, output: event.output.trim() + (event.error ? ' (error)' : '') }
+      : { ...state, action: event.output.trim() }
+    const act = (dispatch, arg) => run(${JSON.stringify(`/usr/bin/python3 -I "${action}" `)} + arg)
+      .then((output) => dispatch({ type: 'action', output }),
+        (error) => dispatch({ type: 'action', output: error.message }))
     export const render = (state, dispatch) => <div className={css\`position: fixed; left: 20px;\`}>
       <p>Collection {state.output}</p><p>{state.action}</p>
-      <button onClick={async () => dispatch({ ...(await run(${JSON.stringify(`/usr/bin/python3 -I "${action}" clicked`)})), type: 'action' })}>Clear alert</button>
+      <button onClick={() => act(dispatch, 'clicked')}>Clear alert</button>
+      <button onClick={() => act(dispatch, 'fail')}>Fail action</button>
     </div>
   `)
   await page.goto(`${dispatch.url}/overview`)
@@ -79,6 +85,10 @@ test('AS5: an Übersicht fixture receives refreshed output and can run an action
   await status.getByRole('button', { name: 'Clear alert' }).click()
   await expect(status.getByText('Action ran')).toBeVisible()
   expect(readFileSync(actionLog, 'utf8')).toBe('clicked')
+  await status.getByRole('button', { name: 'Fail action' }).click()
+  await expect(status.getByText('Action failed')).toBeVisible()
+  await expect(status.getByRole('status')).toHaveText('Collection failed')
+  await expect(status.getByText(/^Collection \d+ \(error\)$/)).toBeVisible()
 })
 
 test('AS7: the system map falls back and also renders values from cwf defaults', async ({ page, dispatch }) => {

@@ -4,12 +4,16 @@ import { api } from '../lib/api.js'
 
 export const css = emotionCss
 export { React }
+export async function runWidgetCommand(command) {
+  try { return await api('/widgets/run', { method: 'POST', body: { command } }) }
+  catch (error) { return { output: '', error: error.message } }
+}
+
 export async function run(command, callback) {
-  let result
-  try { result = await api('/widgets/run', { method: 'POST', body: { command } }) }
-  catch (error) { result = { output: '', error: error.message } }
-  callback?.(result.error, result.output)
-  return result
+  const { output, error } = await runWidgetCommand(command)
+  callback?.(error, output)
+  if (error !== null) throw new Error(error)
+  return output
 }
 
 globalThis.dispatchWidgetShim = { React, css, run }
