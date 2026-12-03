@@ -54,12 +54,12 @@ test('AS5: an Übersicht fixture receives refreshed output and can run an action
   const count = join(widget, 'count')
   const actionLog = join(widget, 'action.log')
   const collect = join(widget, 'collect')
-  const action = join(widget, 'action')
+  const action = join(widget, 'action.py')
   mkdirSync(widget)
   fake(collect, `const file = ${JSON.stringify(count)};
     const count = fs.existsSync(file) ? Number(fs.readFileSync(file, 'utf8')) + 1 : 1;
     fs.writeFileSync(file, String(count)); process.stdout.write(String(count));`)
-  fake(action, `fs.writeFileSync(${JSON.stringify(actionLog)}, 'clicked'); console.log('Action ran');`)
+  writeFileSync(action, `import sys\nwith open(${JSON.stringify(actionLog)}, 'w') as f: f.write(sys.argv[1])\nprint('Action ran')\n`)
   writeFileSync(join(widget, 'index.jsx'), `
     import { React, css, run } from 'uebersicht'
     export const command = ${JSON.stringify(`"${collect}"`)}
@@ -69,7 +69,7 @@ test('AS5: an Übersicht fixture receives refreshed output and can run an action
       ? { ...state, output: event.output.trim() } : { ...state, action: event.output.trim() }
     export const render = (state, dispatch) => <div className={css\`position: fixed; left: 20px;\`}>
       <p>Collection {state.output}</p><p>{state.action}</p>
-      <button onClick={async () => dispatch({ ...(await run(${JSON.stringify(`"${action}"`)})), type: 'action' })}>Clear alert</button>
+      <button onClick={async () => dispatch({ ...(await run(${JSON.stringify(`/usr/bin/python3 -I "${action}" clicked`)})), type: 'action' })}>Clear alert</button>
     </div>
   `)
   await page.goto(`${dispatch.url}/overview`)

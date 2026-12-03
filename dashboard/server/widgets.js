@@ -34,8 +34,8 @@ export function widgetRunner(config) {
     const [binary, ...args] = shellQuote.parse(command, { HOME: homedir() })
     if (typeof binary !== 'string' || args.some((arg) => typeof arg !== 'string')) throw httpError(403, 'Shell syntax is not allowed')
     // The OS interpreter is the only executable exception: its isolated script must be trusted.
-    const python = binary === '/usr/bin/python3' || binary === 'python3'
-    const executable = python ? await realpath('/usr/bin/python3') : await trustedFile(config, binary, constants.X_OK)
+    const python = binary === '/usr/bin/python3'
+    const executable = python ? binary : await trustedFile(config, binary, constants.X_OK)
     if (python) {
       if (args[0] !== '-I' || !args[1]) throw httpError(403, 'Python requires an isolated widget script')
       args[1] = await trustedFile(config, args[1])
