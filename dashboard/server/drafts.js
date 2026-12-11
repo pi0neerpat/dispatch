@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import matter from 'gray-matter'
 import { httpError } from './process.js'
@@ -36,17 +36,24 @@ export function store(directory, now = () => new Date()) {
     atomicWrite(path(slug, 'draft.md'), matter.stringify(`${idea}\n`, data))
     return { ...data, slug, idea }
   }
+  const optional = (slug, file) => {
+    try { return read(slug, file) } catch (error) { if (error.status === 404) return ''; throw error }
+  }
+  const versions = (slug) => readdirSync(dir(slug)).flatMap((name) => {
+    const match = /^spec-v([1-9]\d*)\.md$/.exec(name)
+    return match ? [+match[1]] : []
+  }).sort((a, b) => b - a)
   return {
-    path, get, save, read,
+    path, get, save, read, optional, versions,
     write: (slug, file, content) => atomicWrite(path(slug, file), content),
+    append: (slug, file, content) => appendFileSync(path(slug, file), content, { mode: 0o600 }),
+    remove: (slug, file) => rmSync(path(slug, file), { force: true }),
+    // spec.md is the live spec; legacy drafts only have spec-v<N>.md checkpoints.
+    spec: (slug) => optional(slug, 'spec.md') || (versions(slug).length ? read(slug, `spec-v${versions(slug)[0]}.md`) : ''),
     update: (slug, changes) => save({ ...get(slug), ...changes }),
     list: () => readdirSync(directory, { withFileTypes: true }).filter((entry) => entry.isDirectory() && slugPattern.test(entry.name))
       .flatMap(({ name }) => { try { return [get(name)] } catch (error) { if (error.status === 404) return []; throw error } })
       .sort((a, b) => b.created.localeCompare(a.created)),
-    versions: (slug) => readdirSync(dir(slug)).flatMap((name) => {
-      const match = /^spec-v([1-9]\d*)\.md$/.exec(name)
-      return match ? [+match[1]] : []
-    }).sort((a, b) => b - a),
     create(idea) {
       const created = localDate(now())
       const stamp = created.replace(/[-:]/g, '').replace('T', '-')
@@ -56,7 +63,7 @@ export function store(directory, now = () => new Date()) {
         catch (error) { if (error.code === 'EEXIST') continue; throw error }
         try {
           return save({ slug, idea, title: initialTitle(idea), title_locked: false, stage: 'idea',
-            mode: 'direct', repo: null, needs: [], start_at: null, spec_path: null, cwf_task: null, error: null, created })
+            mode: 'direct', repo: null, needs: [], start_at: null, spec_path: null, cwf_task: null, error: null, agent: null, created })
         } catch (error) { rmSync(dir(slug), { recursive: true, force: true }); throw error }
       }
     },

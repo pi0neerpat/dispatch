@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fake, fixture, serveTest, waitFor } from './test-fixture.mjs'
@@ -30,7 +29,7 @@ test('AS14: R17 dispatch with fake cwf verifies exact argv, lock, file and activ
   const path = join(repo, 'plans', '2026-06-01-wire-the-dashboard-spec.md')
   assert.deepEqual(argv(), [[
     'init', '--repo-dir', repo, '--spec', path, '--task-id', id(draft), '--reviewer', 'cubic',
-    '--phase-harness', 'review=codex', '--codex-home', join(homedir(), '.codex-bravo'), '--start', '--part', 'first',
+    '--start', '--part', 'first',
   ]])
   assert.equal(result.cwf_task, id(draft))
   assert.equal(result.stage, 'dispatched')

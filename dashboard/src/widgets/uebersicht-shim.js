@@ -16,4 +16,8 @@ export async function run(command, callback) {
   return output
 }
 
-globalThis.dispatchWidgetShim = { React, css, run }
+let taskHandler = null
+export function setOpenTaskHandler(handler) { taskHandler = handler }
+export function openTask(key) { if (key) taskHandler?.(key) }
+
+globalThis.dispatchWidgetShim = { React, css, run, openTask }

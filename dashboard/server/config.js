@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { accessSync, constants, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -39,15 +39,27 @@ export function loadConfig(root = projectRoot, localFile = resolve(root, 'config
     vibeOverlayDir: path(raw.vibeOverlayDir ?? 'vibe-overlay'),
     cwfBin: binary('cwfBin', '~/.local/bin/cwf'),
     claudeBin: binary('claudeBin', '~/.local/bin/claude'),
+    codexBin: binary('codexBin', '/opt/homebrew/bin/codex'),
+    geminiBin: binary('geminiBin', '/opt/homebrew/bin/gemini'),
+    codexHome: raw.codexHome ? path(raw.codexHome) : null,
     cwfStateRoot: path(raw.cwfStateRoot ?? '~/.local/state/clauffice'),
+    cwfShareRoot: path(raw.cwfShareRoot ?? '~/.local/share/clauffice'),
+    clearedFile: path(raw.clearedFile ?? '~/.local/state/cfw-widget/cleared.json'),
     stagingDir: path(raw.stagingDir ?? 'staging'),
     inboxPort: port(raw.inboxPort ?? 7788),
+    organismPort: port(raw.organismPort ?? 8777),
     port: port(raw.port ?? 3747),
   }
 }
 
+const executable = (file) => { try { accessSync(file, constants.X_OK); return true } catch { return false } }
+export const agents = (config) => [['claude', 'Claude'], ['codex', 'Codex'], ['gemini', 'Gemini']]
+  .map(([id, label]) => ({ id, label, available: !!config[`${id}Bin`] && executable(config[`${id}Bin`]) }))
+
 export function router(config) {
   return Router().get('/config', (_req, res) => res.json({
     repos: config.repos.map(({ name, color }) => ({ name, color })),
+    agents: agents(config),
+    organismUrl: `http://127.0.0.1:${config.organismPort}/`,
   }))
 }

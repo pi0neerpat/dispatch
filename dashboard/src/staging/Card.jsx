@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useDraggable } from '@dnd-kit/core'
 import { GripVertical, Pencil } from 'lucide-react'
 import { Badge, Button, Checkbox, Input, NativeSelect, Textarea } from '../components/ui/index.jsx'
-import { taskFor } from '../lib/cwfSnapshot.js'
+import { isTaskDone, taskFor, taskStatusLabel } from '../lib/cwfSnapshot.js'
 
 export default function Card({ draft, repos, cards, snapshot, change, review, dispatch }) {
   const { slug, stage, repo, mode, title, start_at: startAt } = draft
@@ -22,7 +22,7 @@ export default function Card({ draft, repos, cards, snapshot, change, review, di
   const unmet = draft.needs.flatMap((id) => {
     const needed = cards.find((card) => card.slug === id)
     const task = taskFor(snapshot, needed?.cwf_task)
-    return ['cleanup', 'done'].includes(task?.state) ? [] : [{ id, needed }]
+    return isTaskDone(task) ? [] : [{ id, needed }]
   })
   const task = taskFor(snapshot, draft.cwf_task)
 
@@ -115,7 +115,7 @@ export default function Card({ draft, repos, cards, snapshot, change, review, di
     {draft.error && <p className="error" role="alert">{draft.error}</p>}
     <div className="row wrap">
       {['blocked', 'dispatching', 'dispatched'].includes(stage) && <Badge>{stage}</Badge>}
-      {stage === 'dispatched' && task && <><Badge>{task.state}</Badge>{task.pr && <Badge>PR #{task.pr}</Badge>}</>}
+      {stage === 'dispatched' && task && <><Badge>{taskStatusLabel(task)}</Badge>{task.pr && <Badge>PR #{task.pr}</Badge>}</>}
       {stage === 'dispatched' && !task && <span className="muted">Waiting for cwf status</span>}
       {draft.versions.length > 0 && stage !== 'drafting' && <Button onClick={() => void act(review)}>Review spec</Button>}
       {canDraft && <Button variant="primary" onClick={() => void act(() => change(slug, '/spec', {}))}>Draft spec</Button>}

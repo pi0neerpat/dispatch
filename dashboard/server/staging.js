@@ -13,7 +13,7 @@ function text(value, limit, required = true) {
   return value
 }
 
-export function router(config, drafts, generateTitle, draftSpec, dispatch) {
+export function router(config, drafts, generateTitle, specChat, dispatch) {
   const r = Router()
   const card = (draft) => ({ ...draft, versions: drafts.versions(draft.slug) })
   const repo = (name, nullable = false) => {
@@ -55,20 +55,31 @@ export function router(config, drafts, generateTitle, draftSpec, dispatch) {
     if (!/^[1-9]\d*$/.test(req.params.v)) throw httpError(404, 'Spec not found')
     res.type('text/plain').send(drafts.read(req.params.slug, `spec-v${req.params.v}.md`))
   }))
-  r.post('/drafts/:slug/spec', route((req, res) => res.status(202).json(card(draftSpec.start(req.params.slug)))))
-  r.post('/drafts/:slug/spec/cancel', route((req, res) => res.json(card(draftSpec.cancel(req.params.slug)))))
-  r.post('/drafts/:slug/feedback', route((req, res) => {
-    const { comments, note } = body(req.body, ['comments', 'note'])
-    if (!Array.isArray(comments) || comments.length > 50) throw httpError(400, 'Invalid comments')
-    for (const comment of comments) {
-      body(comment, ['quote', 'text'])
-      text(comment.quote, 8000)
-      text(comment.text, 4000)
-    }
-    text(note, 12_000, false)
-    if (!note.trim() && !comments.length) throw httpError(400, 'Add feedback first')
-    res.status(202).json(card(draftSpec.start(req.params.slug, { comments, note })))
+  r.get('/drafts/:slug/spec', route((req, res) => {
+    drafts.get(req.params.slug)
+    res.json({ content: drafts.optional(req.params.slug, 'spec.md'), versions: drafts.versions(req.params.slug) })
   }))
+  r.put('/drafts/:slug/spec', route((req, res) => {
+    const { slug } = req.params
+    const { content } = body(req.body, ['content'])
+    text(content, 200_000, false)
+    const draft = drafts.get(slug)
+    if (specChat.running(slug)) throw httpError(409, 'Stop the agent to edit the spec')
+    if (draft.mode !== 'spec-first' || ['dispatching', 'dispatched'].includes(draft.stage)) throw httpError(409, 'This spec cannot be edited now')
+    drafts.write(slug, 'spec.md', content)
+    res.json({ content, versions: drafts.versions(slug) })
+  }))
+  r.get('/drafts/:slug/chat', route((req, res) => res.json(specChat.chat(req.params.slug))))
+  r.get('/drafts/:slug/events', route((req, res) => specChat.subscribe(req.params.slug, res)))
+  r.post('/drafts/:slug/chat', route((req, res) => {
+    const { agent, text: message, quotes = [] } = body(req.body, ['agent', 'text', 'quotes'])
+    if (agent !== undefined && !['claude', 'codex', 'gemini'].includes(agent)) throw httpError(400, 'Unknown agent')
+    if (!Array.isArray(quotes) || quotes.length > 20) throw httpError(400, 'Invalid quotes')
+    for (const quote of quotes) text(body(quote, ['quote']).quote, 8000)
+    res.status(202).json(card(specChat.start(req.params.slug, { agent, text: text(message, 30_000), quotes })))
+  }))
+  r.post('/drafts/:slug/chat/cancel', route((req, res) => res.json(card(specChat.cancel(req.params.slug)))))
+  r.post('/drafts/:slug/chat/reset', route((req, res) => res.json(card(specChat.reset(req.params.slug)))))
   r.post('/drafts/:slug/dispatch', route(async (req, res) => {
     const { repo: name, start_at } = body(req.body, ['repo', 'start_at'])
     if (name !== undefined || !dispatchBlocked(drafts.get(req.params.slug))) repo(name)

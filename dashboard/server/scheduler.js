@@ -4,7 +4,7 @@ export function scheduler(drafts, dispatch, now = () => new Date()) {
   let active
   function tick() {
     if (!active) {
-      active = Promise.all(drafts.list().filter((draft) => dispatchReady(draft) && draft.start_at && Date.parse(draft.start_at) <= now().getTime())
+      active = Promise.all(drafts.list().filter((draft) => dispatchReady(draft, drafts.spec(draft.slug)) && draft.start_at && Date.parse(draft.start_at) <= now().getTime())
         .map((draft) => dispatch(draft.slug, { repo: draft.repo, start_at: draft.start_at }).catch(console.error)))
         .finally(() => { active = undefined })
     }

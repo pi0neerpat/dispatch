@@ -1,3 +1,1 @@
-import Board from '../staging/Board.jsx'
-
-export default Board
+export { default } from '../staging/SpecStudio.jsx'

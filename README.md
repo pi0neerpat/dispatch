@@ -17,9 +17,9 @@ Create a `config.local.json` at the repository root with your setup, for example
 }
 ```
 
-Local keys override defaults in `config.json`. Relative paths resolve from the Dispatch checkout; paths beginning with `~/` resolve from your home. CLI paths must resolve to absolute paths. Additional settings: `widgetDir` (the Übersicht widgets directory by default), `cwfStateRoot` (parent of `workflows/`), `stagingDir`, `port`, `inboxPort`, optional repo `color`, and optional repo `cwfInit` argument list. Only configure trusted widget directories and repo arguments.
+Local keys override defaults in `config.json`. Relative paths resolve from the Dispatch checkout; paths beginning with `~/` resolve from your home. CLI paths must resolve to absolute paths. Additional settings: `widgetDir` (the Übersicht widgets directory by default), `cwfStateRoot` (parent of `workflows/`), `stagingDir`, `port`, `inboxPort`, `organismPort`, optional repo `color`, and optional repo `cwfInit` argument list. Only configure trusted widget directories and repo arguments.
 
-Dispatch requires cwf with `init --codex-home` to dispatch and an active cwf supervisor to pick up tasks. Repo checkouts must satisfy cwf's branch and task rules. Use `cwf inbox` to serve the inbox. To install Dispatch as a login service on macOS, first build the dashboard, then run `./launchd/install.sh`.
+Dispatch calls `cwf init --reviewer cubic --start` (CWF v2 is the default engine and inherits `codex_home`, `codex_homes`, and `phase_harness` from `cwf repo`). Repo checkouts must satisfy cwf's branch and task rules. Use `cwf inbox` to serve the inbox. To install Dispatch as a login service on macOS, first build the dashboard, then run `./launchd/install.sh`.
 
 ## Test
 

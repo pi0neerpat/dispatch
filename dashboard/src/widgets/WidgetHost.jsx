@@ -19,10 +19,21 @@ function Widget({ widget, name }) {
     {data?.error && <p className="muted" role="status">{data.error}</p>}</div>
 }
 
-export default function WidgetHost({ name, title }) {
+export default function WidgetHost({ name, title, onSelectTask }) {
   const { data, isError } = useQuery({ queryKey: ['widget-module', name], staleTime: Infinity,
     queryFn: () => import(/* @vite-ignore */ `/api/widgets/${name}.js`) })
-  return <section className="panel widget" aria-label={title}>
+  const handleClick = (event) => {
+    if (name === 'alerts') {
+      queueMicrotask(() => {
+        try { localStorage.removeItem('vibeZoom') } catch { /* ignore */ }
+        document.documentElement.style.removeProperty('zoom')
+      })
+    }
+    if (!onSelectTask || event.target.closest('button, a')) return
+    const row = event.target.closest('[data-task-key]')
+    if (row?.dataset.taskKey) onSelectTask(row.dataset.taskKey)
+  }
+  return <section className="panel widget" aria-label={title} onClick={handleClick}>
     <h2>{title}</h2>
     {isError ? <p className="muted">Widget not configured or unavailable.</p> : data ?
       <WidgetBoundary><Widget widget={data} name={name} /></WidgetBoundary> : <p className="muted">Loading widget…</p>}

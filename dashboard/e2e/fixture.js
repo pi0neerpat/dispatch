@@ -29,7 +29,7 @@ export const test = base.extend({
     `)
     fake(paths.cwfBin, `
       const args = process.argv.slice(2);
-      if (args[0] === 'init' && args.includes('--codex-home') && args.includes('--start')) process.exit(0)
+      if (args[0] === 'init' && args.includes('--reviewer') && args.includes('--start')) process.exit(0)
       process.exit(1)
     `)
     const { app, initialize } = createApp(loadConfig(paths.root, local))

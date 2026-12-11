@@ -7,7 +7,7 @@ import { store } from './server/drafts.js'
 import { dispatcher } from './server/dispatch.js'
 import { router as inboxRoutes } from './server/inbox.js'
 import { scheduler } from './server/scheduler.js'
-import { specAgent } from './server/specAgent.js'
+import { specChat } from './server/specChat.js'
 import { router as stagingRoutes } from './server/staging.js'
 import { generateTitle } from './server/titles.js'
 import { router as widgetRoutes } from './server/widgets.js'
@@ -33,7 +33,7 @@ export function createApp(config, options = {}) {
     next()
   }, express.json({ limit: '256kb' }))
   app.use('/api', configRoutes(config), cwfRoutes(config, readSnapshot), inboxRoutes(config), widgetRoutes(config),
-    stagingRoutes(config, drafts, (draft) => generateTitle(config, drafts, draft), specAgent(config, drafts, options), dispatch))
+    stagingRoutes(config, drafts, (draft) => generateTitle(config, drafts, draft), specChat(config, drafts, options), dispatch))
   app.use('/api', (_req, res) => res.sendStatus(404))
   app.use(express.static(dist))
   app.get('*', (_req, res) => res.sendFile(resolve(dist, 'index.html')))
