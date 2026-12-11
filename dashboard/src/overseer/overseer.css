@@ -212,8 +212,11 @@
 .overseer-composer, .overseer-messages { padding: var(--space-3); }
 .overseer-composer { display: flex; gap: var(--space-2); }
 .overseer-composer .control { flex: 1; min-width: 0; }
-.overseer-agent { display: flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: 0.75rem; }
-.overseer-agent .native-select { color: inherit; }
+.overseer-agent-picker { display: flex; gap: 2px; align-items: center; }
+.overseer-agent-picker .button { display: grid; place-items: center; min-width: 2.5rem; padding: var(--space-1); }
+.overseer-agent-picker .button.is-selected { border-color: var(--overseer-working); background: color-mix(in srgb, var(--overseer-working) 14%, var(--overseer-panel)); }
+.overseer-provider-icon { display: block; width: 1.25rem; height: 1.25rem; object-fit: contain; }
+.overseer-messages .overseer-provider-icon { display: inline-block; vertical-align: middle; }
 .overseer-composer [aria-pressed="true"] { color: var(--danger); }
 .overseer-messages { max-height: min(26dvh, 14rem); overflow: auto; }
 .overseer-messages p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8125rem; }
