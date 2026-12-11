@@ -2,19 +2,22 @@ import { useEffect, useRef } from 'react'
 import P5 from 'p5'
 
 const colors = {
-  build: '#3ddc84',
-  implementing: '#3ddc84',
-  fixing: '#f05bf0',
-  verify: '#e9edf2',
-  verifying: '#e9edf2',
-  review: '#8f6bff',
-  design_audit: '#5edacf',
-  technical_review: '#8f6bff',
-  sre: '#ff9f0a',
-  sre_gate: '#ff9f0a',
-  sre_deploy: '#ff9f0a',
-  cleanup: '#7a8188',
+  build: '--overseer-phase-build',
+  implementing: '--overseer-phase-build',
+  fixing: '--overseer-phase-fix',
+  verify: '--overseer-phase-verify',
+  verifying: '--overseer-phase-verify',
+  review: '--overseer-phase-review',
+  design_audit: '--overseer-phase-audit',
+  technical_review: '--overseer-phase-review',
+  sre: '--overseer-phase-sre',
+  sre_gate: '--overseer-phase-sre',
+  sre_deploy: '--overseer-phase-sre',
+  cleanup: '--overseer-phase-cleanup',
 }
+
+const cssColor = (element, property, fallback) =>
+  getComputedStyle(element).getPropertyValue(property).trim() || fallback
 
 const readable = (phase) => String(phase || 'Unknown phase').replaceAll('_', ' ')
 const formatDuration = (seconds) => {
@@ -49,13 +52,13 @@ export function DurationTrack({ fraction }) {
     let observer
     sketch.current = new P5((p) => {
       p.setup = () => {
-        p.createCanvas(width(), 4)
+        p.createCanvas(width(), 8)
         p.noLoop()
-        observer = new ResizeObserver(() => p.resizeCanvas(width(), 4))
+        observer = new ResizeObserver(() => p.resizeCanvas(width(), 8))
         observer.observe(element)
       }
       p.draw = () => {
-        p.background('#284333')
+        p.background(cssColor(element, '--overseer-line', '#284333'))
         p.noStroke()
         p.fill(color)
         p.rect(0, 0, p.width * latest.current, p.height)
@@ -76,7 +79,41 @@ export function DurationTrack({ fraction }) {
   return <span ref={host} className="cockpit-time-track" aria-hidden="true" />
 }
 
-export default function TaskTimeline({ sessions = [], wallSeconds = 0 }) {
+export function SpecMark() {
+  const host = useRef(null)
+
+  useEffect(() => {
+    const element = host.current
+    const sketch = new P5((p) => {
+      p.setup = () => {
+        p.pixelDensity(1)
+        p.createCanvas(28, 28)
+        p.noLoop()
+        p.canvas.setAttribute('aria-hidden', 'true')
+      }
+      p.draw = () => {
+        p.clear()
+        p.noFill()
+        p.stroke(getComputedStyle(element).color)
+        p.strokeWeight(1.7)
+        p.strokeJoin(p.ROUND)
+        p.beginShape()
+        for (const [x, y] of [[7, 3], [16, 3], [21, 8], [21, 25], [7, 25]]) p.vertex(x, y)
+        p.endShape(p.CLOSE)
+        p.line(16, 3, 16, 8)
+        p.line(16, 8, 21, 8)
+        p.line(10, 13, 18, 13)
+        p.line(10, 17, 18, 17)
+        p.line(10, 21, 15, 21)
+      }
+    }, element)
+    return () => sketch.remove()
+  }, [])
+
+  return <span ref={host} className="cockpit-spec-mark" aria-hidden="true" />
+}
+
+export default function TaskTimeline({ sessions = [], wallSeconds = 0, wallLabel = '' }) {
   const host = useRef(null)
 
   useEffect(() => {
@@ -117,12 +154,12 @@ export default function TaskTimeline({ sessions = [], wallSeconds = 0 }) {
 
       p.draw = () => {
         p.clear()
-        p.stroke('#3b7347')
+        p.stroke(cssColor(host.current, '--overseer-line', '#3b7347'))
         p.line(x(0), 13, x(total), 13)
         p.noStroke()
         spans.forEach((span, index) => {
           if (!span) return
-          p.fill(colors[span.phase.toLowerCase().replaceAll(' ', '_')] || '#3a3f44')
+          p.fill(cssColor(host.current, colors[span.phase.toLowerCase().replaceAll(' ', '_')], '#3a3f44'))
           p.rect(x(span.start), barTop(index), Math.max(1, x(span.end) - x(span.start)), barHeight(index))
         })
         if (spans[latest]) {
@@ -135,9 +172,14 @@ export default function TaskTimeline({ sessions = [], wallSeconds = 0 }) {
           p.textFont('monospace')
           p.textSize(11)
           p.textAlign(p.LEFT)
-          p.fill('#cbe7cc')
+          p.fill(cssColor(host.current, '--overseer-timeline-label', '#cbe7cc'))
           p.text(spans[hovered].phase, 6, 42)
         }
+        p.textFont('monospace')
+        p.textSize(11)
+        p.textAlign(p.RIGHT)
+        p.fill(cssColor(host.current, '--overseer-timeline-label', '#cbe7cc'))
+        p.text(wallLabel, p.width - 6, 42)
       }
 
       p.mouseMoved = () => {
@@ -159,12 +201,13 @@ export default function TaskTimeline({ sessions = [], wallSeconds = 0 }) {
       observer?.disconnect()
       sketch.remove()
     }
-  }, [sessions, wallSeconds])
+  }, [sessions, wallSeconds, wallLabel])
 
   if (!sessions.length) return null
 
   return <div className="overseer-task-timeline">
     <div ref={host} aria-hidden="true" />
+    {wallLabel && <span style={visuallyHidden}>Wall clock {wallLabel}</span>}
     <ol aria-label="Actual phase sessions in order" style={visuallyHidden}>
       {sessions.map((session, index) => {
         const start = Number.isFinite(session.start) ? session.start : 0

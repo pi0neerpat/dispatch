@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, BookOpenText, Bot, CircleDollarSign, Clock, Cpu, Eye, FileText, GitPullRequest, Globe2, Sun } from 'lucide-react'
+import { Activity, BookOpenText, Bot, CircleDollarSign, Clock, Cpu, Eye, FileText, Github, Globe2, Sun } from 'lucide-react'
 import { Button, Textarea } from '../components/ui/index.jsx'
 import { api } from '../lib/api.js'
 import { snapshotKey } from './OverseerChat.jsx'
 import { detailStatus, phases, taskState } from './taskState.js'
-import TaskTimeline, { DurationTrack } from './TaskTimeline.jsx'
+import TaskTimeline, { DurationTrack, SpecMark } from './TaskTimeline.jsx'
 import StatusMark from './StatusMark.jsx'
 import claudeIcon from './agents/claude.png'
 import codexIcon from './agents/codex.png'
@@ -44,32 +44,32 @@ const providerIcons = { claude: claudeIcon, codex: codexIcon }
 const models = { terra: Globe2, sol: Sun, opus: BookOpenText, sonnet: FileText }
 const phaseMarks = ['Building', 'Verifying', 'Reviewing', 'Complete']
 
-function Signal({ label, icon: Icon, provider, active }) {
-  return <details className="cockpit-signal" data-active={active}>
-    <summary aria-label={label} title={label}>
-      {provider && <img src={provider} alt="" />}
-      <Icon aria-hidden="true" size={20} />
-    </summary>
-    <span>{label}</span>
-  </details>
+function Signal({ label, icon: Icon, provider, active, tooltip }) {
+  return <button className="cockpit-icon cockpit-signal" type="button" data-active={active} aria-label={label} {...tooltip}>
+    {provider && <img src={provider} alt="" />}
+    <Icon aria-hidden="true" size={21} />
+    {active !== undefined && <span aria-hidden="true">{active ? '●' : '○'}</span>}
+    <span className="tip" aria-hidden="true">{label}</span>
+  </button>
 }
 
-function TimeRow({ name, seconds, scale, icon: Icon }) {
+function TimeRow({ name, seconds, scale, icon: Icon, tooltip }) {
   const description = name === 'Wall clock'
     ? 'Wall clock · creation to current or terminal state'
     : 'Agent time · sum of recorded phase sessions, including overlaps'
-  return <div className="cockpit-time-row" title={description}>
-    <dt><Icon aria-hidden="true" size={18} /><span className="cockpit-sr">{name}</span></dt>
-    <dd>
-      {Number.isFinite(seconds) && scale > 0 && <DurationTrack fraction={seconds / scale} />}
-      <span>{duration(seconds)}</span>
-    </dd>
-  </div>
+  return <button className="cockpit-time-row" type="button" aria-label={`${name}: ${duration(seconds)}. ${description}`}
+    {...tooltip}>
+    <Icon aria-hidden="true" size={20} />
+    {Number.isFinite(seconds) && scale > 0 && <DurationTrack fraction={seconds / scale} />}
+    <span className="cockpit-time-value">{duration(seconds)}</span>
+    <span className="tip" aria-hidden="true">{description}</span>
+  </button>
 }
 
 export default function TaskDetail({ task, inspecting, returning }) {
   const link = task.click?.kind === 'pr' && /^https?:\/\//i.test(task.click.target) ? task.click.target : null
   const [message, setMessage] = useState('')
+  const [openTip, setOpenTip] = useState(null)
   const client = useQueryClient()
   const path = `/overseer/tasks/${encodeURIComponent(task.repo_key)}/${encodeURIComponent(task.task_id)}`
   const queryKey = ['overseer-task', task.repo_key, task.task_id]
@@ -97,32 +97,56 @@ export default function TaskDetail({ task, inspecting, returning }) {
   const specUrl = telemetry?.specUrl
   const prUrl = telemetry?.prUrl || link
   const needs = task.needs
+  const wallLabel = duration(wallSeconds)
+  const expandedStatus = detailStatus(current, state)
+  const liveStatus = current.outcome === 'merged' ? 'Merged' : expandedStatus
+  const tooltip = (name) => ({
+    'aria-expanded': openTip === name,
+    onClick: () => setOpenTip((open) => open === name ? null : name),
+    onKeyDown: (event) => {
+      if (event.key !== 'Escape' || openTip !== name) return
+      event.stopPropagation()
+      setOpenTip(null)
+    },
+  })
+  const requestLabel = detail?.prompt?.question || (needs?.level && needs.level !== 'none'
+    ? readable(needs.reason) || (needs.level === 'review' ? 'Review needed' : 'Attention needed')
+    : detail?.inboxUnavailable ? 'cwf Inbox is unavailable' : 'No pending request')
   const labels = { feedback: 'Send feedback', nudge: 'Nudge workflow', resume: 'Resume workflow' }
   const responseLabel = textActions.includes('feedback') ? 'Review feedback' : 'Message'
   return <section className="overseer-detail" aria-label="Workflow detail" aria-hidden={returning || undefined}
     inert={returning ? '' : undefined}>
     <div className="overseer-cockpit">
       <header className="cockpit-header">
-        <div className="cockpit-title"><StatusMark ink={ink} state={detailStatus(current, state)} />
+        <div className="cockpit-title">
           <div><h2>{task.name}</h2><p>{task.repo || task.repo_key}</p></div>
         </div>
-        {(prUrl || specUrl) && <div className="cockpit-panel cockpit-links" role="group" aria-label="Workflow links">
-          {specUrl && <a href={specUrl} target="_blank" rel="noreferrer" aria-label="Open spec" title="Open spec">
-            <FileText size={20} aria-hidden="true" />
-          </a>}
-          {prUrl && <a href={prUrl} target="_blank" rel="noreferrer" aria-label="Open pull request" title="Open pull request">
-            <GitPullRequest size={20} aria-hidden="true" />
-          </a>}
-        </div>}
+        <div className="cockpit-live-status"><StatusMark ink={ink} state={expandedStatus} compact decorative />{liveStatus}</div>
       </header>
-      <div className="cockpit-panel cockpit-signals" role="group" aria-label="Model and services">
-        <Signal label={model ? `Workflow model · ${model.name}` : 'Workflow model unavailable'}
-          icon={ModelIcon} provider={providerIcons[model?.harness]} />
-        <Signal icon={Activity} active={sre} label={sre ? 'SRE active' : 'SRE not active'} />
-        <Signal icon={Eye} active={inspected} label={inspected ? 'Overseer inspecting' : 'Overseer not inspecting'} />
+      <section className="cockpit-panel cockpit-request" aria-label="Operator requests">
+        {detail?.prompt?.options?.length > 0 ? <details>
+          <summary>{requestLabel}</summary>
+          <p>{detail.prompt.options.join(' · ')}</p>
+        </details> : <p>{requestLabel}</p>}
+      </section>
+      <div className="cockpit-status-row">
+        <div className="cockpit-panel cockpit-signals" role="group" aria-label="Model and services">
+          <Signal label={model ? `Workflow model · ${model.name}` : 'Workflow model unavailable'}
+            icon={ModelIcon} provider={providerIcons[model?.harness]} tooltip={tooltip('model')} />
+          <Signal icon={Activity} active={sre} label={sre ? 'SRE active' : 'SRE not active'} tooltip={tooltip('sre')} />
+          <Signal icon={Eye} active={inspected} label={inspected ? 'Overseer inspecting' : 'Overseer not inspecting'} tooltip={tooltip('overseer')} />
+        </div>
+        <div className="cockpit-panel cockpit-links" role="group" aria-label="Workflow links">
+          {specUrl && <a className="cockpit-icon" href={specUrl} target="_blank" rel="noreferrer" aria-label="Open spec">
+            <SpecMark /><span className="tip" aria-hidden="true">Spec</span>
+          </a>}
+          {prUrl && <a className="cockpit-icon" href={prUrl} target="_blank" rel="noreferrer" aria-label="Open pull request">
+            <Github size={21} aria-hidden="true" /><span className="tip" aria-hidden="true">GitHub pull request</span>
+          </a>}
+        </div>
       </div>
-      <div className="cockpit-panel">
-        {telemetry?.sessions?.length ? <TaskTimeline sessions={telemetry.sessions} wallSeconds={wallSeconds} /> :
+      <div className="cockpit-panel cockpit-phase-panel">
+        {telemetry?.sessions?.length ? <TaskTimeline sessions={telemetry.sessions} wallSeconds={wallSeconds} wallLabel={wallLabel} /> :
           <ol className="overseer-phases" aria-label="Workflow phases">
             {phases.map((name, index) => <li key={name} aria-label={name} aria-current={phase === index ? 'step' : undefined}
               data-ink={phase === index ? ink : undefined}>
@@ -137,10 +161,10 @@ export default function TaskDetail({ task, inspecting, returning }) {
             Number.isFinite(costUsd) && `${usd.format(costUsd)} ${costEstimated ? 'estimated cost' : 'reported cost'}`].filter(Boolean).join(' · ') ||
             (query.isError ? 'Usage unavailable' : detail ? 'No recorded usage' : 'Loading usage…')}</span>
         </div>
-        <dl className="cockpit-panel cockpit-times">
-          <TimeRow name="Wall clock" seconds={wallSeconds} scale={durationScale} icon={Clock} />
-          <TimeRow name="Agent time" seconds={agentSeconds} scale={durationScale} icon={Bot} />
-        </dl>
+        <div className="cockpit-panel cockpit-times">
+          <TimeRow name="Wall clock" seconds={wallSeconds} scale={durationScale} icon={Clock} tooltip={tooltip('wall')} />
+          <TimeRow name="Agent time" seconds={agentSeconds} scale={durationScale} icon={Bot} tooltip={tooltip('agent')} />
+        </div>
       </div>
       {detail && <div className="cockpit-columns">
         <History title="Recent events" entries={detail.events} />
