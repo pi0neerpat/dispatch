@@ -38,7 +38,10 @@ export const test = base.extend({
     `)
     const { app, initialize } = createApp(loadConfig(paths.root, local))
     const server = app.listen(0, '127.0.0.1')
-    cleanup.push(() => new Promise((resolve) => server.close(resolve)))
+    cleanup.push(() => new Promise((resolve) => {
+      server.close(resolve)
+      server.closeAllConnections()
+    }))
     await once(server, 'listening')
     await initialize()
     const url = `http://127.0.0.1:${server.address().port}`

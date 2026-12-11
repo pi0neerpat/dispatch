@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, Mic, Send, Square } from 'lucide-react'
-import { Button, Input } from '../components/ui/index.jsx'
+import { Button, Input, NativeSelect } from '../components/ui/index.jsx'
 
 const tab = crypto.randomUUID()
 const chatKey = ['overseer', 'chat']
@@ -23,6 +23,7 @@ export default function OverseerChat({ busy }) {
   const client = useQueryClient()
   const { data: chat } = useQuery({ queryKey: chatKey, enabled: false, initialData: initialChat, gcTime: Infinity })
   const [input, setInput] = useState('')
+  const [agent, setAgent] = useState('claude')
   const [expanded, setExpanded] = useState(true)
   const [mic, setMic] = useState('')
   const [micError, setMicError] = useState('')
@@ -48,8 +49,9 @@ export default function OverseerChat({ busy }) {
     const update = (fn) => client.setQueryData(chatKey, fn)
     update((state) => ({ ...state, sending: true, error: '' }))
     try {
-      const response = await post('chat', JSON.stringify({ message, tab }), 'application/json')
-      update((state) => ({ ...state, messages: [...state.messages, { role: 'You', text: message }, { role: 'Overseer', text: '' }] }))
+      const response = await post('chat', JSON.stringify({ message, tab, agent }), 'application/json')
+      const responder = agent === 'claude' ? 'Claude' : 'Codex'
+      update((state) => ({ ...state, messages: [...state.messages, { role: 'You', text: message }, { role: responder, text: '' }] }))
       setInput((current) => current.trim() === message ? '' : current)
       setExpanded(true)
       let buffer = ''
@@ -64,7 +66,7 @@ export default function OverseerChat({ busy }) {
             ...current, agentActive: event.agentActive, inspecting: event.inspecting,
           })
           if (event.type === 'text') update((state) => ({
-            ...state, messages: [...state.messages.slice(0, -1), { role: 'Overseer', text: state.messages.at(-1).text + event.text }],
+            ...state, messages: [...state.messages.slice(0, -1), { role: state.messages.at(-1).role, text: state.messages.at(-1).text + event.text }],
           }))
           if (event.type === 'turn_error') throw new Error(event.error)
           if (event.type === 'turn_done') finished = true
@@ -150,6 +152,12 @@ export default function OverseerChat({ busy }) {
     {(chat.error || micError) && <p role="alert" className="overseer-error">{chat.error || micError}</p>}
     {status && <p role="status" className="overseer-chat-status">{status}</p>}
     <form onSubmit={send} className="overseer-composer">
+      <label className="overseer-agent">Agent
+        <NativeSelect aria-label="Overseer agent" value={agent} onChange={(event) => setAgent(event.target.value)} disabled={chat.sending}>
+          <option value="claude">Claude</option>
+          <option value="codex">Codex</option>
+        </NativeSelect>
+      </label>
       {hasMessages && <Button aria-label={expanded ? 'Hide conversation' : 'Show conversation'}
         aria-controls="overseer-messages" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         {expanded ? <ChevronDown size={17} /> : <ChevronUp size={17} />}

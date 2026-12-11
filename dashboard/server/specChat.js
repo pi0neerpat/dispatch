@@ -26,7 +26,7 @@ function claudeEvents(line) {
   return []
 }
 
-function codexEvents(line) {
+export function codexEvents(line) {
   const item = line.item
   if (line.type === 'thread.started') return [{ type: 'session', id: line.thread_id }]
   if (line.type === 'turn.completed') return [{ type: 'done' }]

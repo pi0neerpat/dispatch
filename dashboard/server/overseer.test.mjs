@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { basename, join } from 'node:path'
@@ -97,6 +97,42 @@ test('chat streams activity, rejects concurrent turns and resumes only the origi
   assert.deepEqual(idle.inspecting, [])
   assert.match(await (await send(tab)).text(), /"text":"test-session"/)
   assert.match(await (await send('22222222-2222-2222-2222-222222222222')).text(), /"text":"fresh"/)
+})
+
+test('Codex chat resumes its own thread and rejects unknown agents', async (t) => {
+  const config = fixture(t)
+  await mkdir(join(config.cwfStateRoot, 'overseer', 'clone'), { recursive: true })
+  const log = join(config.root, 'codex-runs')
+  config.codexHome = join(config.root, 'codex-home')
+  fake(config.claudeBin, `
+    const args = process.argv.slice(2)
+    console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'claude-session' }))
+    console.log(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: {
+      type: 'text_delta', text: args.includes('--resume') ? args[args.indexOf('--resume') + 1] : 'fresh' } } }))
+    console.log(JSON.stringify({ type: 'result', is_error: false }))
+  `)
+  fake(config.codexBin, `
+    const args = process.argv.slice(2)
+    fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, cwd: process.cwd(), codexHome: process.env.CODEX_HOME }) + '\\n')
+    console.log(JSON.stringify({ type: 'thread.started', thread_id: 'codex-thread' }))
+    console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: args.includes('resume') ? 'resumed' : 'fresh' } }))
+    console.log(JSON.stringify({ type: 'turn.completed' }))
+  `)
+  const app = await serveTest(t, config, { readSnapshot: () => ({ tasks: [] }) })
+  const tab = '11111111-1111-1111-1111-111111111111'
+  const send = (agent, message) => app.request('/overseer/chat', 'POST', { agent, message, tab })
+  await app.request('/overseer/chat', 'POST', { agent: 'gemini', message: 'check' }, 400)
+  assert.match(await send('claude', 'first'), /"text":"fresh"/)
+  assert.match(await send('codex', '-first'), /"text":"fresh"/)
+  assert.match(await send('claude', 'second'), /"text":"claude-session"/)
+  assert.match(await send('codex', 'second'), /"text":"resumed"/)
+  const runs = (await readFile(log, 'utf8')).trim().split('\n').map(JSON.parse)
+  assert.equal(runs[0].args.at(-2), '--')
+  assert.equal(runs[0].args.at(-1), '-first')
+  assert.ok(runs[0].args.includes('--dangerously-bypass-approvals-and-sandbox'))
+  assert.ok(runs[1].args.includes('codex-thread'))
+  assert.equal(runs[0].codexHome, config.codexHome)
+  assert.equal(runs[0].cwd, join(config.cwfStateRoot, 'overseer', 'clone'))
 })
 
 test('transcribe accepts only audio and cleans the shared scratch after a Whisper job', async (t) => {

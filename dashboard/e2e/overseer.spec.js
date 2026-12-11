@@ -29,6 +29,7 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   const card = orb.getByRole('button', { name: 'Main window shell, Working' })
   await expect(orb.locator('canvas')).toBeVisible({ timeout: 30_000 })
   await expect(orb.getByRole('button')).toHaveCount(10, { timeout: 30_000 })
+  await expect(orb.locator('.overseer-card[data-ink="attention"]').first()).toHaveCSS('color', 'rgb(239, 68, 68)')
   await expect(card).toBeVisible()
   await card.click({ force: true }) // The card moves with the orb.
   const detail = page.getByRole('region', { name: 'Workflow detail' })
@@ -86,6 +87,12 @@ test('Overseer and Organism fill the main area and handle snapshot edge cases', 
 
 test.describe('Overseer chat', () => {
   test('dictation stays editable until sent and replies appear in a collapsible conversation', async ({ page, dispatch }) => {
+    await page.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext
+      HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+        return type.startsWith('webgl') ? null : getContext.call(this, type, ...args)
+      }
+    })
     const submitted = []
     await page.route('**/api/overseer/transcribe', async (route) => {
       expect(route.request().headers()['content-type']).toMatch(/^audio\//)
@@ -93,11 +100,15 @@ test.describe('Overseer chat', () => {
       await route.fulfill({ json: { text: 'Check the build' } })
     })
     await page.route('**/api/overseer/chat', async (route) => {
-      submitted.push(route.request().postDataJSON().message)
+      const { message, agent } = route.request().postDataJSON()
+      submitted.push({ message, agent })
       await route.fulfill({ contentType: 'text/event-stream', body:
         'data: {"type":"activity","agentActive":true,"inspecting":[]}\n\ndata: {"type":"text","text":"All clear."}\n\ndata: {"type":"turn_done"}\n\n' })
     })
     await page.goto(dispatch.url + '/overseer')
+    const agent = page.getByRole('combobox', { name: 'Overseer agent' })
+    await expect(agent).toHaveValue('claude')
+    await agent.selectOption('codex')
     await page.getByRole('button', { name: 'Record audio' }).click()
     const stop = page.getByRole('button', { name: 'Stop recording' })
     await expect(stop).toBeVisible()
@@ -109,10 +120,16 @@ test.describe('Overseer chat', () => {
     await page.getByRole('button', { name: 'Send message' }).click()
     const log = page.getByRole('log', { name: 'Conversation' })
     await expect(log).toContainText('All clear.')
-    expect(submitted).toEqual(['Check the verification'])
+    await expect(log).toContainText('Codex')
+    expect(submitted).toEqual([{ message: 'Check the verification', agent: 'codex' }])
     await page.getByRole('button', { name: 'Hide conversation' }).click()
     await expect(log).toHaveCount(0)
     await page.getByRole('button', { name: 'Show conversation' }).click()
     await expect(log).toContainText('All clear.')
+    await agent.selectOption('claude')
+    await input.fill('Check the review')
+    await page.getByRole('button', { name: 'Send message' }).click()
+    await expect(log).toContainText('Claude')
+    expect(submitted.at(-1)).toEqual({ message: 'Check the review', agent: 'claude' })
   })
 })

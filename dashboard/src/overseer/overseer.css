@@ -1,6 +1,6 @@
 .overseer {
   --overseer-working: #a9e8b8;
-  --overseer-attention: #efbd82;
+  --overseer-attention: #ef4444;
   --overseer-inspecting: var(--brand-magenta);
   --overseer-sre: var(--brand-yellow);
   --overseer-done: #739288;
@@ -212,6 +212,8 @@
 .overseer-composer, .overseer-messages { padding: var(--space-3); }
 .overseer-composer { display: flex; gap: var(--space-2); }
 .overseer-composer .control { flex: 1; min-width: 0; }
+.overseer-agent { display: flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: 0.75rem; }
+.overseer-agent .native-select { color: inherit; }
 .overseer-composer [aria-pressed="true"] { color: var(--danger); }
 .overseer-messages { max-height: min(26dvh, 14rem); overflow: auto; }
 .overseer-messages p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8125rem; }
