@@ -45,6 +45,7 @@ export function loadConfig(root = projectRoot, localFile = resolve(root, 'config
     cwfStateRoot: path(raw.cwfStateRoot ?? '~/.local/state/clauffice'),
     cwfShareRoot: path(raw.cwfShareRoot ?? '~/.local/share/clauffice'),
     clearedFile: path(raw.clearedFile ?? '~/.local/state/cfw-widget/cleared.json'),
+    overseer: { live: raw.overseer?.live === true },
     stagingDir: path(raw.stagingDir ?? 'staging'),
     inboxPort: port(raw.inboxPort ?? 7788),
     organismPort: port(raw.organismPort ?? 8777),

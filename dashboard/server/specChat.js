@@ -53,14 +53,20 @@ function geminiEvents(line) {
   return []
 }
 
-function invocation(config, agent, { repoDir, specDir, specFile, sessionId, prompt }, drafts, slug) {
-  if (agent === 'claude') return { bin: config.claudeBin, cwd: repoDir, parse: claudeEvents, args: [
+export function claudeInvocation(bin, cwd, { prompt, sessionId, flags, env }) {
+  return { bin, cwd, env, parse: claudeEvents, args: [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+    ...flags, ...(sessionId ? ['--resume', sessionId] : []), '--', prompt,
+  ] }
+}
+
+function invocation(config, agent, { repoDir, specDir, specFile, sessionId, prompt }, drafts, slug) {
+  if (agent === 'claude') return claudeInvocation(config.claudeBin, repoDir, { prompt, sessionId, flags: [
     '--tools', 'Read,Glob,Grep,Skill,Edit,Write', '--add-dir', specDir,
     '--permission-mode', 'acceptEdits', '--permission-prompts', 'none',
     '--disallowedTools', `Edit(/${repoDir}/**)`, `Write(/${repoDir}/**)`,
     '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
-    ...(sessionId ? ['--resume', sessionId] : []), '--', prompt] }
+  ] })
   if (agent === 'codex') return { bin: config.codexBin, cwd: specDir, parse: codexEvents,
     env: config.codexHome ? { CODEX_HOME: config.codexHome } : {},
     args: sessionId
@@ -84,6 +90,41 @@ ${idea}
 
 User message:
 ${text}`
+
+export function openEventStream(res) {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' })
+  res.write(': connected\n\n')
+}
+
+export function streamAgent({ bin, cwd, args, env, parse }, onEvent, onFinish, timeout = 20 * 60_000) {
+  const child = spawn(bin, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let stderr = '', noise = '', buffer = '', error, done, timedOut
+  const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, timeout)
+  const line = (raw) => {
+    if (!raw.trim()) return
+    let parsed
+    try { parsed = JSON.parse(raw) } catch { noise = (noise + raw + '\n').slice(-8000); return }
+    if (!parsed || typeof parsed !== 'object') return
+    for (const event of parse(parsed)) {
+      if (event.type === 'error') error ??= event.error
+      else if (event.type === 'done') done = true
+      else onEvent(event)
+    }
+  }
+  child.stdout.setEncoding('utf8').on('data', (chunk) => {
+    const lines = (buffer + chunk).split('\n')
+    buffer = lines.pop()
+    lines.forEach(line)
+  })
+  child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr = (stderr + chunk).slice(-8000) })
+  child.on('error', (failure) => { error ??= failure.message })
+  child.on('close', (code) => {
+    clearTimeout(timer)
+    line(buffer)
+    onFinish(timedOut ? 'Agent timed out' : error ?? (code === 0 && done ? null : tail(noise) || tail(stderr) || `Agent exited with code ${code}`))
+  })
+  return child
+}
 
 export function specChat(config, drafts, { timeout = 20 * 60_000 } = {}) {
   const active = new Map()
@@ -121,18 +162,14 @@ export function specChat(config, drafts, { timeout = 20 * 60_000 } = {}) {
       if (part) Object.assign(part, { result: event.result, isError: event.isError })
       emit(run.slug, { type: 'tool_result', id: event.id, result: event.result, isError: event.isError })
     } else if (event.type === 'session') {
-      run.sessionId = event.id
       if (!run.reset) drafts.write(run.slug, 'session.json', `${JSON.stringify({ agent: run.agent, sessionId: event.id, updatedAt: new Date().toISOString() })}\n`)
-    } else if (event.type === 'error') run.error ??= event.error
-    else if (event.type === 'done') run.done = true
+    }
   }
 
-  function finish(run, code) {
-    clearTimeout(run.timer)
+  function finish(run) {
     const { slug } = run
     if (active.get(slug) === run) active.delete(slug)
-    const error = run.cancelled ? null : run.timedOut ? 'Agent timed out' : run.error ??
-      (code === 0 && run.done ? null : tail(run.noise) || tail(run.stderr) || `Agent exited with code ${code}`)
+    const error = run.cancelled ? null : run.error
     if (!run.reset) {
       if (run.message.parts.length || error) record(slug, { ...run.message, ts: new Date().toISOString(), ...(error ? { error } : {}) })
       const spec = drafts.optional(slug, 'spec.md')
@@ -159,34 +196,19 @@ export function specChat(config, drafts, { timeout = 20 * 60_000 } = {}) {
     const specDir = drafts.path(slug, '')
     const specFile = drafts.path(slug, 'spec.md')
     const quoted = quotes.map(({ quote }) => `> ${quote.replaceAll('\n', '\n> ')}`).join('\n\n')
-    const { bin, cwd, args, env = {}, parse } = invocation(config, chosen, { repoDir: repo.path, specDir, specFile,
+    const command = invocation(config, chosen, { repoDir: repo.path, specDir, specFile,
       sessionId: session.agent === chosen ? session.sessionId : null,
       prompt: promptFor({ repoDir: repo.path, specFile, idea: draft.idea, text: quoted ? `${quoted}\n\n${text}` : text }) }, drafts, slug)
     record(slug, { id: randomUUID(), role: 'user', ts: new Date().toISOString(),
       parts: [...quotes.map(({ quote }) => ({ type: 'quote', text: quote })), { type: 'text', text }] })
     const updated = drafts.update(slug, { agent: chosen, stage: 'drafting', error: null })
-    const child = spawn(bin, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
-    const run = { slug, agent: chosen, child, specBefore: drafts.optional(slug, 'spec.md'), stderr: '', noise: '', buffer: '',
+    const run = { slug, agent: chosen, specBefore: drafts.optional(slug, 'spec.md'),
       message: { id: randomUUID(), role: 'assistant', parts: [] } }
     active.set(slug, run)
-    run.timer = setTimeout(() => { run.timedOut = true; child.kill('SIGKILL') }, timeout)
-    const line = (raw) => {
-      if (!raw.trim()) return
-      let parsed
-      try { parsed = JSON.parse(raw) } catch { run.noise += `${raw}\n`; return }
-      for (const event of parse(parsed)) apply(run, event)
-    }
-    child.stdout.setEncoding('utf8').on('data', (chunk) => {
-      const lines = (run.buffer + chunk).split('\n')
-      run.buffer = lines.pop()
-      lines.forEach(line)
-    })
-    child.stderr.setEncoding('utf8').on('data', (chunk) => { run.stderr = (run.stderr + chunk).slice(-8000) })
-    child.on('error', (error) => { run.error ??= error.message })
-    child.on('close', (code) => {
-      line(run.buffer)
-      try { finish(run, code) } catch (error) { console.error(error) }
-    })
+    run.child = streamAgent(command, (event) => apply(run, event), (error) => {
+      run.error = error
+      try { finish(run) } catch (error) { console.error(error) }
+    }, timeout)
     return updated
   }
 
@@ -223,8 +245,7 @@ export function specChat(config, drafts, { timeout = 20 * 60_000 } = {}) {
     },
     subscribe(slug, res) {
       drafts.get(slug)
-      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' })
-      res.write(': connected\n\n')
+      openEventStream(res)
       let hub = hubs.get(slug)
       if (!hub) {
         hub = { clients: new Set(), content: drafts.optional(slug, 'spec.md') }

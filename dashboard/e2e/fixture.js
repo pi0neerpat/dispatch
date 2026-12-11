@@ -24,8 +24,12 @@ export const test = base.extend({
     fake(paths.claudeBin, `
       if (process.argv.includes('haiku')) process.exit(0)
       const prompt = process.argv.at(-1)
-      setTimeout(() => console.log(prompt.includes('Previous spec:') ? '# Revised Draft' :
-        '# First Draft\\n\\nKeep the launch plan in scope.'), 650)
+      const [, specFile] = prompt.match(/^SPEC_FILE: (.+)$/m)
+      setTimeout(() => {
+        fs.writeFileSync(specFile, prompt.includes('review feedback') ? '# Revised Draft' :
+          '# First Draft\\n\\nKeep the launch plan in scope.')
+        console.log(JSON.stringify({ type: 'result', is_error: false }))
+      }, 1100)
     `)
     fake(paths.cwfBin, `
       const args = process.argv.slice(2);

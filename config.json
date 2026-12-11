@@ -1,5 +1,6 @@
 {
   "repos": [],
+  "overseer": { "live": false },
   "port": 3747,
   "inboxPort": 7788,
   "organismPort": 8777

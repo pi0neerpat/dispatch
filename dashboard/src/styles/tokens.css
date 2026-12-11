@@ -27,6 +27,8 @@
   --space-6: 2rem;
   --font-sans: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --brand-magenta: #f694ed;
+  --brand-yellow: #ffd178;
   --map-radius-legend: 3px;
   --map-radius-node: 5px;
   --map-radius-panel: 6px;

@@ -1,0 +1,626 @@
+{
+  "tasks": [
+    {
+      "key": "pi0neerpat__scribular-tauri/ui-polish-w7b",
+      "repo_key": "pi0neerpat__scribular-tauri",
+      "task_id": "ui-polish-w7b",
+      "engine": "v1",
+      "name": "Appearance settings",
+      "repo": "pi0neerpat/scribular-tauri",
+      "pr": 93,
+      "state": "ready_for_human",
+      "step": "review",
+      "outcome": null,
+      "spec_path": null,
+      "spec_exists": false,
+      "dots": [],
+      "hidden_earlier": 0,
+      "codex_profile": null,
+      "elapsed_seconds": 63366,
+      "started": "2026-12-04T06:19:46.132982+00:00",
+      "updated_at": "2026-12-05T21:11:08.419222+00:00",
+      "needs": {
+        "level": "review",
+        "reason": "Ready for your review"
+      },
+      "click": {
+        "kind": "pr",
+        "target": "https://github.com/pi0neerpat/scribular-tauri/pull/93"
+      },
+      "spec_click": null,
+      "error": null
+    },
+    {
+      "key": "pi0neerpat__clauffice/20261203-feat-cwf-defaults",
+      "repo_key": "pi0neerpat__clauffice",
+      "task_id": "20261203-feat-cwf-defaults",
+      "engine": "v1",
+      "name": "Workflow defaults",
+      "repo": "pi0neerpat/clauffice",
+      "pr": 74,
+      "state": "paused",
+      "step": "build",
+      "outcome": null,
+      "spec_path": null,
+      "spec_exists": false,
+      "dots": [],
+      "hidden_earlier": 0,
+      "codex_profile": null,
+      "elapsed_seconds": 6486,
+      "started": "2026-12-03T04:36:25.439166+00:00",
+      "updated_at": "2026-12-03T06:25:48.835497+00:00",
+      "needs": {
+        "level": "alert",
+        "reason": "Paused"
+      },
+      "click": {
+        "kind": "pr",
+        "target": "https://github.com/pi0neerpat/clauffice/pull/74"
+      },
+      "spec_click": null,
+      "error": null
+    },
+    {
+      "key": "pi0neerpat__clauffice/20261205-feat-cwf-v2-p3",
+      "repo_key": "pi0neerpat__clauffice",
+      "task_id": "20261205-feat-cwf-v2-p3",
+      "engine": "v1",
+      "name": "Frontier runtime P3",
+      "repo": "pi0neerpat/clauffice",
+      "pr": 87,
+      "state": "active",
+      "step": "sre",
+      "outcome": null,
+      "spec_path": null,
+      "spec_exists": false,
+      "dots": [],
+      "hidden_earlier": 0,
+      "codex_profile": null,
+      "elapsed_seconds": 3022,
+      "started": "2026-12-05T19:50:32.692620+00:00",
+      "updated_at": "2026-12-05T20:48:28.773042+00:00",
+      "needs": {
+        "level": "none",
+        "reason": null
+      },
+      "click": {
+        "kind": "pr",
+        "target": "https://github.com/pi0neerpat/clauffice/pull/87"
+      },
+      "spec_click": null,
+      "error": null
+    },
+    {
+      "key": "pi0neerpat__clauffice/20261203-feat-cwf-verify-efficiency-p3",
+      "repo_key": "pi0neerpat__clauffice",
+      "task_id": "20261203-feat-cwf-verify-efficiency-p3",
+      "engine": "v1",
+      "name": "Verification efficiency",
+      "repo": "pi0neerpat/clauffice",
+      "pr": 78,
+      "state": "active",
+      "step": "sre_gate",
+      "outcome": null,
+      "spec_path": null,
+      "spec_exists": false,
+      "dots": [],
+      "hidden_earlier": 0,
+      "codex_profile": null,
+      "elapsed_seconds": 51781,
+      "started": "2026-12-03T05:43:36.345051+00:00",
+      "updated_at": "2026-12-04T06:08:26.912890+00:00",
+      "needs": {
+        "level": "none",
+        "reason": null
+      },
+      "click": {
+        "kind": "pr",
+        "target": "https://github.com/pi0neerpat/clauffice/pull/78"
+      },
+      "spec_click": null,
+      "error": null
+    },
+    {
+      "key": "pi0neerpat__scribular-tauri/ui-polish-w7a",
+      "repo_key": "pi0neerpat__scribular-tauri",
+      "task_id": "ui-polish-w7a",
+      "engine": "v1",
+      "name": "Recording shortcuts",
+      "repo": "pi0neerpat/scribular-tauri",
+      "pr": 91,
+      "state": "active",
+      "step": "build",
+      "outcome": null,
+      "spec_path": null,
+      "spec_exists": false,
+      "dots": [],
+      "hidden_earlier": 0,
+      "codex_profile": null,
+      "elapsed_seconds": 83467,
+      "started": "2026-12-04T06:11:19.511514+00:00",
+      "updated_at": "2026-12-05T05:22:50.710235+00:00",
+      "needs": {
+        "level": "none",
+        "reason": null
+      },
+      "click": {
+        "kind": "pr",
+        "target": "https://github.com/pi0neerpat/scribular-tauri/pull/91"
+      },
+      "spec_click": null,
+      "error": null
+    },
+    {
+      "key": "pi0neerpat__scribular-tauri/20261130-feat-ui-polish-w1",
+      "repo_key": "pi0neerpat__scribular-tauri",
+      "task_id": "20261130-feat-ui-polish-w1",
+      "engine": "v1",
+      "name": "Main window shell",
+      "repo": "pi0neerpat/scribular-tauri",
+      "pr": 85,
+      "state": "active",
+      "step": "verify",
+      "outcome": null,
+      "spec_path": null,
+      "spec_exists": false,
+      "dots": [],
+      "hidden_earlier": 0,
+      "codex_profile": null,
+      "elapsed_seconds": 108808,
+      "started": "2026-11-30T19:16:11.762029+00:00",
+      "updated_at": "2026-12-03T04:54:50.336151+00:00",
+      "needs": {
+        "level": "none",
+        "reason": null
+      },
+      "click": {
+        "kind": "pr",
+        "target": "https://github.com/pi0neerpat/scribular-tauri/pull/85"
+      },
+      "spec_click": null,
+      "error": null
+    },
+    {
+      "key": "pi0neerpat__scribular-tauri/20261130-feat-ui-polish-w2",
+      "repo_key": "pi0neerpat__scribular-tauri",
+      "task_id": "20261130-feat-ui-polish-w2",
+      "engine": "v1",
+      "name": "Recording screen",
+      "repo": "pi0neerpat/scribular-tauri",
+      "pr": 84,
+      "state": "active",
+      "step": "review",
+      "outcome": null,
+      "spec_path": null,
+      "spec_exists": false,
+      "dots": [],
+      "hidden_earlier": 0,
+      "codex_profile": null,
+      "elapsed_seconds": 106491,
+      "started": "2026-11-30T19:16:12.207008+00:00",
+      "updated_at": "2026-12-03T04:34:14.511971+00:00",
+      "needs": {
+        "level": "none",
+        "reason": null
+      },
+      "click": {
+        "kind": "pr",
+        "target": "https://github.com/pi0neerpat/scribular-tauri/pull/84"
+      },
+      "spec_click": null,
+      "error": null
+    },
+    {
+      "key": "pi0neerpat__scribular-tauri/20261129-feat-sonora-aec",
+      "repo_key": "pi0neerpat__scribular-tauri",
+      "task_id": "20261129-feat-sonora-aec",
+      "engine": "v1",
+      "name": "Echo cancellation",
+      "repo": "pi0neerpat/scribular-tauri",
+      "pr": 83,
+      "state": "done",
+      "step": null,
+      "outcome": null,
+      "spec_path": null,
+      "spec_exists": false,
+      "dots": [
+        {
+          "cls": "implementing",
+          "state": "implementing",
+          "at": "2026-11-29T20:48:40.595650+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-11-29T21:07:30.061151+00:00",
+          "current": false
+        },
+        {
+          "cls": "waiting",
+          "state": "technical_review",
+          "at": "2026-11-29T21:27:32.515934+00:00",
+          "current": false
+        },
+        {
+          "cls": "fixing",
+          "state": "implementing",
+          "at": "2026-11-29T21:33:52.498099+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-11-29T21:48:47.981019+00:00",
+          "current": false
+        },
+        {
+          "cls": "implementing",
+          "state": "implementing",
+          "at": "2026-11-29T21:59:12.149374+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-11-29T22:06:01.640272+00:00",
+          "current": false
+        },
+        {
+          "cls": "implementing",
+          "state": "implementing",
+          "at": "2026-11-29T22:10:50.195498+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-11-29T22:19:22.180033+00:00",
+          "current": false
+        },
+        {
+          "cls": "waiting",
+          "state": "technical_review",
+          "at": "2026-11-29T22:27:25.387185+00:00",
+          "current": false
+        },
+        {
+          "cls": "fixing",
+          "state": "implementing",
+          "at": "2026-11-29T22:34:25.773524+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-11-29T22:40:03.903762+00:00",
+          "current": false
+        },
+        {
+          "cls": "implementing",
+          "state": "implementing",
+          "at": "2026-11-29T22:49:09.927676+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-11-29T22:53:53.243293+00:00",
+          "current": false
+        },
+        {
+          "cls": "implementing",
+          "state": "implementing",
+          "at": "2026-11-29T23:00:25.310229+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-11-29T23:07:11.253845+00:00",
+          "current": false
+        },
+        {
+          "cls": "implementing",
+          "state": "implementing",
+          "at": "2026-11-29T23:12:32.101409+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-11-29T23:18:18.957738+00:00",
+          "current": false
+        },
+        {
+          "cls": "waiting",
+          "state": "technical_review",
+          "at": "2026-11-29T23:26:33.667804+00:00",
+          "current": false
+        },
+        {
+          "cls": "fixing",
+          "state": "implementing",
+          "at": "2026-11-29T23:29:40.955431+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-11-29T23:48:47.020740+00:00",
+          "current": false
+        },
+        {
+          "cls": "waiting",
+          "state": "technical_review",
+          "at": "2026-11-29T23:56:22.514706+00:00",
+          "current": false
+        },
+        {
+          "cls": "product",
+          "state": "product_review_ready",
+          "at": "2026-11-29T23:59:51.937074+00:00",
+          "current": false
+        },
+        {
+          "cls": "implementing",
+          "state": "implementing",
+          "at": "2026-11-30T02:33:51.968797+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-11-30T04:28:03.549480+00:00",
+          "current": false
+        },
+        {
+          "cls": "implementing",
+          "state": "implementing",
+          "at": "2026-11-30T04:30:39.401678+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-11-30T04:42:23.927401+00:00",
+          "current": false
+        },
+        {
+          "cls": "implementing",
+          "state": "implementing",
+          "at": "2026-11-30T04:53:13.700054+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-11-30T04:55:40.762491+00:00",
+          "current": false
+        },
+        {
+          "cls": "waiting",
+          "state": "technical_review",
+          "at": "2026-11-30T05:02:33.314144+00:00",
+          "current": false
+        },
+        {
+          "cls": "product",
+          "state": "product_review_ready",
+          "at": "2026-11-30T05:09:16.530932+00:00",
+          "current": false
+        },
+        {
+          "cls": "implementing",
+          "state": "implementing",
+          "at": "2026-11-30T19:08:11.982509+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-11-30T19:17:27.371312+00:00",
+          "current": false
+        },
+        {
+          "cls": "implementing",
+          "state": "implementing",
+          "at": "2026-11-30T19:56:58.216931+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-11-30T22:04:04.565229+00:00",
+          "current": false
+        },
+        {
+          "cls": "waiting",
+          "state": "technical_review",
+          "at": "2026-11-30T22:18:03.716232+00:00",
+          "current": false
+        },
+        {
+          "cls": "fixing",
+          "state": "implementing",
+          "at": "2026-11-30T22:23:01.753793+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-11-30T22:25:47.912718+00:00",
+          "current": false
+        },
+        {
+          "cls": "waiting",
+          "state": "technical_review",
+          "at": "2026-11-30T22:48:44.469475+00:00",
+          "current": false
+        },
+        {
+          "cls": "fixing",
+          "state": "implementing",
+          "at": "2026-12-01T02:56:41.279627+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-12-01T03:00:47.027415+00:00",
+          "current": false
+        },
+        {
+          "cls": "waiting",
+          "state": "technical_review",
+          "at": "2026-12-01T03:10:15.756801+00:00",
+          "current": false
+        },
+        {
+          "cls": "product",
+          "state": "product_review_ready",
+          "at": "2026-12-01T03:37:10.488426+00:00",
+          "current": false
+        },
+        {
+          "cls": "done",
+          "state": "merged",
+          "at": "2026-12-03T04:26:22.359859+00:00",
+          "current": false
+        },
+        {
+          "cls": "cleanup",
+          "state": "cleanup",
+          "at": "2026-12-03T04:26:22.363040+00:00",
+          "current": false
+        },
+        {
+          "cls": "done",
+          "state": "done",
+          "at": "2026-12-03T04:28:42.252443+00:00",
+          "current": true
+        }
+      ],
+      "hidden_earlier": 0,
+      "codex_profile": null,
+      "elapsed_seconds": 51514,
+      "started": "2026-11-29T20:48:28.916964+00:00",
+      "updated_at": "2026-12-03T04:28:45.863925+00:00",
+      "needs": {
+        "level": "none",
+        "reason": null
+      },
+      "click": {
+        "kind": "pr",
+        "target": "https://github.com/pi0neerpat/scribular-tauri/pull/83"
+      },
+      "spec_click": null,
+      "error": null
+    },
+    {
+      "key": "pi0neerpat__clauffice/20261202-feat-cwf-review-package-format",
+      "repo_key": "pi0neerpat__clauffice",
+      "task_id": "20261202-feat-cwf-review-package-format",
+      "engine": "v1",
+      "name": "Review package format",
+      "repo": "pi0neerpat/clauffice",
+      "pr": 69,
+      "state": "done",
+      "step": null,
+      "outcome": null,
+      "spec_path": null,
+      "spec_exists": false,
+      "dots": [
+        {
+          "cls": "implementing",
+          "state": "implementing",
+          "at": "2026-12-02T03:46:58.022212+00:00",
+          "current": false
+        },
+        {
+          "cls": "verifying",
+          "state": "verifying",
+          "at": "2026-12-02T03:56:02.018445+00:00",
+          "current": false
+        },
+        {
+          "cls": "waiting",
+          "state": "technical_review",
+          "at": "2026-12-02T03:58:40.812487+00:00",
+          "current": false
+        },
+        {
+          "cls": "product",
+          "state": "product_review_ready",
+          "at": "2026-12-02T04:03:49.687049+00:00",
+          "current": false
+        },
+        {
+          "cls": "done",
+          "state": "merged",
+          "at": "2026-12-02T04:06:34.936916+00:00",
+          "current": false
+        },
+        {
+          "cls": "cleanup",
+          "state": "cleanup",
+          "at": "2026-12-02T04:06:34.937973+00:00",
+          "current": false
+        },
+        {
+          "cls": "done",
+          "state": "done",
+          "at": "2026-12-02T04:08:15.055037+00:00",
+          "current": true
+        }
+      ],
+      "hidden_earlier": 0,
+      "codex_profile": null,
+      "elapsed_seconds": 1190,
+      "started": "2026-12-02T03:45:39.245712+00:00",
+      "updated_at": "2026-12-02T04:08:24.027266+00:00",
+      "needs": {
+        "level": "none",
+        "reason": null
+      },
+      "click": {
+        "kind": "pr",
+        "target": "https://github.com/pi0neerpat/clauffice/pull/69"
+      },
+      "spec_click": null,
+      "error": null
+    },
+    {
+      "key": "pi0neerpat__clauffice/20261202-fix-cwf-deploy-clone",
+      "repo_key": "pi0neerpat__clauffice",
+      "task_id": "20261202-fix-cwf-deploy-clone",
+      "engine": "v1",
+      "name": "Deploy clone",
+      "repo": "pi0neerpat/clauffice",
+      "pr": null,
+      "state": "cancelled",
+      "step": null,
+      "outcome": "cancelled",
+      "spec_path": null,
+      "spec_exists": false,
+      "dots": [],
+      "hidden_earlier": 0,
+      "codex_profile": null,
+      "elapsed_seconds": 3217,
+      "started": "2026-12-02T04:21:59.352605+00:00",
+      "updated_at": "2026-12-02T06:13:20.953416+00:00",
+      "needs": {
+        "level": "none",
+        "reason": null
+      },
+      "click": null,
+      "spec_click": null,
+      "error": null
+    }
+  ],
+  "counts": {
+    "running": 7,
+    "needs_you": 1
+  },
+  "cleared": []
+}

@@ -1,1 +1,1 @@
-export { default } from '../staging/SpecStudio.jsx'
+export { default } from '../staging/Board.jsx'

@@ -25,7 +25,7 @@ async function sendToCwf(page, card) {
 test('AS3: the navigation and routes follow the tab registry', async ({ page, dispatch }) => {
   await page.goto(`${dispatch.url}/staging`)
   const nav = page.getByRole('navigation', { name: 'Main navigation' })
-  await expect(nav.getByRole('link')).toHaveText(['Overview', 'Staging', 'Inbox', 'SRE', 'System', 'System map', 'Organism'])
+  await expect(nav.getByRole('link')).toHaveText(['Overview', 'Staging', 'Inbox', 'SRE', 'System', 'System map', 'Overseer', 'Organism'])
   await expect(page.getByRole('region', { name: 'Staging board' })).toBeVisible()
   await nav.getByRole('link', { name: 'System map' }).click()
   const map = page.getByRole('img', { name: 'cwf system map' })
@@ -47,7 +47,7 @@ test('AS3: the navigation and routes follow the tab registry', async ({ page, di
   try {
     await vite.listen()
     await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/fixture`)
-    await expect(nav.getByRole('link')).toHaveText(['Overview', 'Staging', 'Inbox', 'SRE', 'System', 'System map', 'Organism', 'Fixture tab'])
+    await expect(nav.getByRole('link')).toHaveText(['Overview', 'Staging', 'Inbox', 'SRE', 'System', 'System map', 'Overseer', 'Organism', 'Fixture tab'])
     await expect(nav.getByRole('link', { name: 'Fixture tab' })).toHaveAttribute('aria-current', 'page')
     await expect(page.getByRole('heading', { name: 'cwf inbox' })).toBeVisible()
   } finally { await vite.close() }
@@ -152,7 +152,11 @@ test('AS12: select text, request changes, and revisit the earlier spec', async (
   await expect(drawer.getByRole('heading', { name: 'Revised Draft' })).toBeVisible()
   await drawer.getByLabel('Version').selectOption({ label: 'v1' })
   await expect(drawer.getByRole('heading', { name: 'First Draft' })).toBeVisible()
-  expect(readFileSync(join(dispatch.stagingDir, slug, 'feedback.md'), 'utf8')).toContain('> Keep the launch plan in scope.')
+  const messages = readFileSync(join(dispatch.stagingDir, slug, 'chat.jsonl'), 'utf8').trim().split('\n').map(JSON.parse)
+  expect(messages.at(-1).parts).toEqual(expect.arrayContaining([
+    { type: 'quote', text: 'Keep the launch plan in scope.' },
+    { type: 'text', text: expect.stringContaining('Add the rollout steps.') },
+  ]))
 })
 
 test('AS13 and AS16: dependencies and dispatched status follow the collector task key', async ({ page, dispatch }) => {
@@ -350,13 +354,15 @@ test('SRE tab shows reverse-chrono updates, folds archived workflows in an accor
 })
 
 test('No tab overflows the viewport width even with narrow viewports or stale widget zoom', async ({ page, dispatch }) => {
+  test.setTimeout(180_000)
+  await page.route('http://127.0.0.1:8777/**', (route) => route.abort())
   await page.addInitScript(() => { localStorage.setItem('vibeZoom', '2') })
   await page.goto(`${dispatch.url}/overview`)
   const nav = page.getByRole('navigation', { name: 'Main navigation' })
   await expect(nav).toBeVisible()
   for (const width of [1440, 1280, 1024, 768, 480]) {
     await page.setViewportSize({ width, height: 800 })
-    for (const label of ['Overview', 'Staging', 'Inbox', 'SRE', 'System', 'System map', 'Organism']) {
+    for (const label of ['Overview', 'Staging', 'Inbox', 'SRE', 'System', 'System map', 'Overseer', 'Organism']) {
       await nav.getByRole('link', { name: label, exact: true }).click()
       await expect(nav.getByRole('link', { name: label, exact: true })).toHaveAttribute('aria-current', 'page')
       const metrics = await page.evaluate(() => {

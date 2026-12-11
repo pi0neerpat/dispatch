@@ -4,7 +4,7 @@ import { GripVertical, Pencil } from 'lucide-react'
 import { Badge, Button, Checkbox, Input, NativeSelect, Textarea } from '../components/ui/index.jsx'
 import { isTaskDone, taskFor, taskStatusLabel } from '../lib/cwfSnapshot.js'
 
-export default function Card({ draft, repos, cards, snapshot, change, review, dispatch }) {
+export default function Card({ draft, repos, cards, snapshot, change, startSpec, review, dispatch }) {
   const { slug, stage, repo, mode, title, start_at: startAt } = draft
   const [rename, setRename] = useState(null)
   const [localIdea, setLocalIdea] = useState(null)
@@ -118,12 +118,12 @@ export default function Card({ draft, repos, cards, snapshot, change, review, di
       {stage === 'dispatched' && task && <><Badge>{taskStatusLabel(task)}</Badge>{task.pr && <Badge>PR #{task.pr}</Badge>}</>}
       {stage === 'dispatched' && !task && <span className="muted">Waiting for cwf status</span>}
       {draft.versions.length > 0 && stage !== 'drafting' && <Button onClick={() => void act(review)}>Review spec</Button>}
-      {canDraft && <Button variant="primary" onClick={() => void act(() => change(slug, '/spec', {}))}>Draft spec</Button>}
-      {stage === 'drafting' && <><span role="status">Drafting…</span><Button onClick={() => void act(() => change(slug, '/spec/cancel', {}))}>Cancel drafting</Button></>}
+      {canDraft && <Button variant="primary" onClick={() => void act(startSpec)}>Draft spec</Button>}
+      {stage === 'drafting' && <><span role="status">Drafting…</span><Button onClick={() => void act(() => change(slug, '/chat/cancel', {}))}>Cancel drafting</Button></>}
       {stage === 'idea' && !specMode && !startAt && <Button variant="primary" onClick={() => void act(dispatch)}>Dispatch</Button>}
       {startAt && ['idea', 'review'].includes(stage) && <Button onClick={() => void act(() => patch({ start_at: null }))}>Cancel scheduled start</Button>}
       {stage === 'blocked' && <Button onClick={() => void act(() => specFailed
-        ? change(slug, '/spec', {}) : repo ? change(slug, '/dispatch', {}) : dispatch())}>Retry</Button>}
+        ? startSpec() : repo ? change(slug, '/dispatch', {}) : dispatch())}>Retry</Button>}
     </div>
   </article>
 }

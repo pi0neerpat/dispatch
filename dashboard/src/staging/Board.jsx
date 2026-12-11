@@ -52,12 +52,14 @@ export default function Board() {
     }
   }
 
+  const startSpec = (slug) => change(slug, '/chat', { agent: 'claude', text: 'Draft the spec for this idea.' })
+
   async function move({ active, over }) {
     const draft = cards.find(({ slug }) => slug === active.id)
     if (!draft) return
     try {
-      if (draft.stage === 'idea' && over?.id === 'drafting') await change(draft.slug, '/spec', {})
-      if (draft.stage === 'drafting' && over?.id === 'idea') await change(draft.slug, '/spec/cancel', {})
+      if (draft.stage === 'idea' && over?.id === 'drafting') await startSpec(draft.slug)
+      if (draft.stage === 'drafting' && over?.id === 'idea') await change(draft.slug, '/chat/cancel', {})
     } catch { /* The board displays request errors. */ }
   }
 
@@ -69,14 +71,18 @@ export default function Board() {
         {columns.map(([id, title, stages]) => <Column key={id} id={id} title={title}>
           {id === 'idea' && <CaptureBox create={(idea) => change(null, '', { idea })} />}
           {cards.filter(({ stage }) => stages.includes(stage)).map((draft) => <Card key={draft.slug}
-            draft={draft} repos={repos} cards={cards} snapshot={snapshot.data} change={change}
+            draft={draft} repos={repos} cards={cards} snapshot={snapshot.data} change={change} startSpec={() => startSpec(draft.slug)}
             review={() => setDialog({ slug: draft.slug, type: 'review' })}
             dispatch={() => setDialog({ slug: draft.slug, type: 'dispatch' })} />)}
         </Column>)}
       </div>
     </DndContext>
     {current && dialog.type === 'review' && <ReviewDrawer key={current.slug} draft={current} close={() => setDialog(null)}
-      revise={(body) => change(current.slug, '/feedback', body)}
+      revise={({ comments, note }) => change(current.slug, '/chat', {
+        agent: 'claude', quotes: comments.map(({ quote }) => ({ quote })),
+        text: ['Revise the spec using this review feedback.', note,
+          ...comments.map(({ quote, text }) => `> ${quote.replaceAll('\n', '\n> ')}\n\n${text}`)].filter(Boolean).join('\n\n'),
+      })}
       approve={() => setDialog({ slug: current.slug, type: 'dispatch' })} />}
     {current && dialog.type === 'dispatch' && <DispatchDialog key={current.slug} draft={current} repos={repos}
       close={() => setDialog(null)} submit={(body) => change(current.slug, '/dispatch', body)} />}

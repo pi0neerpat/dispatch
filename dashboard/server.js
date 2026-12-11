@@ -6,6 +6,7 @@ import { snapshot, router as cwfRoutes } from './server/cwf.js'
 import { store } from './server/drafts.js'
 import { dispatcher } from './server/dispatch.js'
 import { router as inboxRoutes } from './server/inbox.js'
+import { router as overseerRoutes } from './server/overseer.js'
 import { scheduler } from './server/scheduler.js'
 import { specChat } from './server/specChat.js'
 import { router as stagingRoutes } from './server/staging.js'
@@ -28,11 +29,15 @@ export function createApp(config, options = {}) {
     next()
   })
   app.use('/api', (req, res, next) => {
-    if (!['GET', 'HEAD'].includes(req.method) && !req.is('application/json')) return res.sendStatus(415)
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      const audio = req.method === 'POST' && /^\/overseer\/transcribe\/?$/i.test(req.path)
+      if (!req.is(audio ? 'audio/*' : 'application/json')) return res.sendStatus(415)
+    }
     if (startup) return startup.then(() => next(), next)
     next()
   }, express.json({ limit: '256kb' }))
   app.use('/api', configRoutes(config), cwfRoutes(config, readSnapshot), inboxRoutes(config), widgetRoutes(config),
+    overseerRoutes(config, readSnapshot, options),
     stagingRoutes(config, drafts, (draft) => generateTitle(config, drafts, draft), specChat(config, drafts, options), dispatch))
   app.use('/api', (_req, res) => res.sendStatus(404))
   app.use(express.static(dist))
