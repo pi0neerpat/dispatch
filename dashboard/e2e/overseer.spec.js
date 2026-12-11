@@ -20,6 +20,12 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   await expect(detail.locator('[aria-current="step"]')).toHaveAttribute('aria-label', 'Verify')
   await expect(detail.getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', /\/pull\/85$/)
   await expect(detail).toHaveCSS('opacity', '1')
+  const focused = orb.locator('.overseer-card[data-focused]')
+  const canvas = await orb.locator('canvas').boundingBox()
+  const expandedSize = Math.max(canvas.width, canvas.height) + 4
+  await expect(focused).toHaveCSS('width', `${expandedSize}px`)
+  await expect(focused).toHaveCSS('height', `${expandedSize}px`)
+  await expect(focused.locator('span')).toHaveCSS('opacity', '0')
   await page.keyboard.press('Escape')
   await expect(detail).toHaveCount(0)
   await expect(card).toBeFocused()

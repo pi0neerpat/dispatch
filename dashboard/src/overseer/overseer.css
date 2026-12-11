@@ -75,6 +75,7 @@ main:has(> .overseer) {
   overflow-wrap: anywhere;
 }
 
+.overseer-card > span { opacity: var(--card-label-opacity, 1); }
 .overseer-card[data-ink="sre"] { box-shadow: 0 0 10px color-mix(in srgb, var(--task-ink) 32%, transparent); }
 .overseer-card:hover:not(:disabled) { background: color-mix(in srgb, var(--task-ink) 15%, var(--overseer-panel)); }
 

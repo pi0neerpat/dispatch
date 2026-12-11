@@ -68,7 +68,7 @@ export default function OverseerTab() {
               if (node) cards.current.set(item.key, node)
               else cards.current.delete(item.key)
             }}
-            onClick={() => { restoreFocus.current = item.key; setSelected(item.key) }}>{item.name}</button>
+            onClick={() => { restoreFocus.current = item.key; setSelected(item.key) }}><span>{item.name}</span></button>
         })}
       </div>
       {task && <>
