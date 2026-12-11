@@ -11,7 +11,12 @@ export function taskState(task, inspecting) {
   const sre = task.state === 'active' && sreSteps.has(task.step)
   const inspected = inspecting.has(task.key)
   const step = task.step ?? task.state
-  const phase = complete ? 3 : /review|design_audit/.test(step) ? 2 : /verify|verifying/.test(step) ? 1 : 0
+  const workflowStep = sreSteps.has(step)
+    ? task.dots?.findLast((dot) => dot.cls !== 'sre')?.state
+    : step
+  const phase = complete || cancelled || workflowStep === 'cleanup' ? 3
+    : /review|design_audit|approved_landing/.test(workflowStep) ? 2
+      : /verify|verifying/.test(workflowStep) ? 1 : 0
   return {
     phase, inspected, sre,
     ink: inspected ? 'inspecting' : attention ? 'attention' : sre ? 'sre' : complete || cancelled ? 'done' : 'working',

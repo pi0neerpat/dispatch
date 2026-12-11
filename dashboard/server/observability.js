@@ -54,13 +54,13 @@ async function readTail(path, maxBytes = 65_536, maxLines = 25) {
   } finally { await handle?.close() }
 }
 
-async function readJsonFile(path, maxBytes = 262_144) {
+export async function readJsonFile(path, maxBytes = 262_144) {
   const file = await readTextCapped(path, maxBytes)
   if (!file) return null
   try { return JSON.parse(file.text) } catch { return null }
 }
 
-async function readJsonlTail(path, limit = 50, maxBytes = 524_288) {
+export async function readJsonlTail(path, limit = 50, maxBytes = 524_288) {
   const file = await readTail(path, maxBytes, limit * 2)
   if (!file?.exists) return []
   const items = []
@@ -268,7 +268,7 @@ async function readClearedKeys(clearedPath) {
   return new Set(keys.filter((k) => typeof k === 'string'))
 }
 
-function buildWorkflowSre(repoKey, taskId, task, events, results) {
+export function buildWorkflowSre(repoKey, taskId, task, events, results) {
   const resultsBySession = new Map()
   const orphanResults = []
   for (const r of results) {

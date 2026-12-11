@@ -1,22 +1,23 @@
 import { Router, raw } from 'express'
 import { join } from 'node:path'
-import { readFileSync } from 'node:fs'
 import { expandHome } from './config.js'
 import { httpError, route } from './process.js'
 import { claudeInvocation, openEventStream, streamAgent } from './specChat.js'
 import { transcribeAudio } from './overseerTranscribe.js'
 
-const fixture = JSON.parse(readFileSync(new URL('./fixtures/overseer-snapshot.json', import.meta.url), 'utf8'))
 const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export function router(config, readSnapshot, { timeout, transcribe = transcribeAudio } = {}) {
-  const snapshot = config.overseer?.live ? readSnapshot : () => fixture
   const sessions = new Map()
   let active
 
   return Router()
     .get('/overseer/snapshot', route(async (_req, res) => {
-      res.json({ ...await snapshot(), agentActive: !!active, inspecting: [...(active?.inspecting ?? [])] })
+      let snapshot
+      try { snapshot = await readSnapshot() }
+      catch { return res.status(503).json({ error: 'cwf snapshot unavailable' }) }
+      if (!Array.isArray(snapshot?.tasks)) return res.status(503).json({ error: 'cwf snapshot unavailable' })
+      res.json({ ...snapshot, agentActive: !!active, inspecting: [...(active?.inspecting ?? [])] })
     }))
     .post('/overseer/chat', route(async (req, res) => {
       const { message, tab = '' } = req.body ?? {}
@@ -29,7 +30,7 @@ export function router(config, readSnapshot, { timeout, transcribe = transcribeA
       const inspecting = new Set()
       active = { inspecting }
       try {
-        const { tasks = [] } = await Promise.resolve().then(snapshot).catch(() => ({})) ?? {}
+        const { tasks = [] } = await Promise.resolve().then(readSnapshot).catch(() => ({})) ?? {}
         const taskMatches = tasks.filter(({ task_id }) => task_id).map(({ key, task_id }) =>
           [key, new RegExp(`(?<![\\w-])${escape(task_id)}(?![\\w-])`)])
         const command = claudeInvocation(config.claudeBin, join(config.cwfStateRoot, 'overseer', 'clone'), {

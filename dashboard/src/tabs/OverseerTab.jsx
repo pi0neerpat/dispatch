@@ -9,9 +9,13 @@ import { mountOrb } from '../overseer/orb.js'
 import { taskState } from '../overseer/taskState.js'
 import '../overseer/overseer.css'
 
+const taskLimit = 24
+const priority = (task) => ['alert', 'review'].includes(task.needs?.level) ? 0
+  : ['done', 'terminal', 'cancelled', 'merged'].includes(task.state) ? 2 : 1
+
 export default function OverseerTab() {
   const snapshot = useQuery({ queryKey: snapshotKey, queryFn: ({ signal }) => api('/overseer/snapshot', { signal }),
-    refetchInterval: 1000 })
+    refetchInterval: 1000, retry: false })
   const [selected, setSelected] = useState(null)
   const [returning, setReturning] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
@@ -21,10 +25,13 @@ export default function OverseerTab() {
   const scene = useRef(null)
   const restoreFocus = useRef(null)
   const tasks = snapshot.data?.tasks ?? []
+  const task = tasks.find(({ key }) => key === selected)
+  const displayed = [...tasks].sort((a, b) => priority(a) - priority(b) ||
+    (Date.parse(b.updated_at) || 0) - (Date.parse(a.updated_at) || 0)).slice(0, taskLimit)
+  if (task && !displayed.includes(task)) displayed[displayed.length - 1] = task
   const inspecting = new Set(snapshot.data?.inspecting)
   const agentActive = snapshot.data?.agentActive ?? false
-  const task = tasks.find(({ key }) => key === selected)
-  scene.current = { tasks, inspecting, agentActive, selected: task?.key, returning, cards: cards.current }
+  scene.current = { tasks: displayed, inspecting, agentActive, selected: task?.key, returning, cards: cards.current }
 
   useEffect(() => mountOrb(P5, canvas.current, scene, () => setSelected(null), () => setUnavailable(true)), [])
   useEffect(() => {
@@ -54,11 +61,12 @@ export default function OverseerTab() {
   return <div className="overseer">
     <section className="overseer-scene" aria-label="Workflow orb" data-fallback={unavailable || undefined}>
       <div ref={canvas} className="overseer-canvas" />
-      {snapshot.isError && <p className="overseer-scene-status" role="alert">{snapshot.error.message}</p>}
+      {snapshot.isError && <p className="overseer-scene-status" role="alert">cwf unavailable. Retrying…</p>}
       {unavailable && <p className="overseer-scene-status" role="status">WebGL is unavailable</p>}
-      {snapshot.isSuccess && !tasks.length && <p className="overseer-scene-status">No workflows</p>}
+      {snapshot.isSuccess && !tasks.length && <p className="overseer-scene-status">No cwf workflows found</p>}
+      {!task && tasks.length > taskLimit && <p className="overseer-scene-status" role="status">Showing {taskLimit} of {tasks.length} workflows</p>}
       <div className="overseer-labels">
-        {tasks.map((item) => {
+        {displayed.map((item) => {
           const { ink, status, sre, inspected } = taskState(item, inspecting)
           const focused = item.key === selected
           return <button key={item.key} type="button" className="overseer-card" data-ink={ink}

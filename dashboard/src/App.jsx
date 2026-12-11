@@ -7,7 +7,9 @@ import { TABS } from './tabs.js'
 
 export default function App() {
   const [commands, setCommands] = useState(false)
-  const studio = /^\/staging(\/|$)/.test(useLocation().pathname)
+  const { pathname } = useLocation()
+  const studio = /^\/staging(\/|$)/.test(pathname)
+  const fullBleed = /^\/(overseer|organism)(\/|$)/.test(pathname)
   useEffect(() => {
     // alerts.widget persists Übersicht zoom to localStorage/html.style.zoom; keep Dispatch unzoomed.
     try { localStorage.removeItem('vibeZoom') } catch { /* ignore storage errors */ }
@@ -23,7 +25,7 @@ export default function App() {
   }, [])
   return <>
     <HeaderBar tabs={TABS} onOpenCommands={() => setCommands(true)} />
-    <main className={studio ? 'main--studio' : undefined}>
+    <main className={fullBleed ? 'main--full-bleed' : studio ? 'main--studio' : undefined}>
       <Suspense fallback={<LoadingView />}>
         <Routes>
           {TABS.map(({ id, component: Page }) => <Route key={id} path={`/${id}`} element={<Page />} />)}

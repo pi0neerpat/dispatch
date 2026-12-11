@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { basename, join } from 'node:path'
 import { test } from 'node:test'
@@ -8,9 +9,9 @@ import { taskState } from '../src/overseer/taskState.js'
 import { transcribeAudio } from './overseerTranscribe.js'
 import { fake, fixture, serveTest } from './test-fixture.mjs'
 
-test('mock and live Overseer snapshots preserve the collector shape and task inks', async (t) => {
+test('Overseer snapshot uses the cwf collector and preserves task inks', async (t) => {
   const config = fixture(t)
-  const archived = await serveTest(t, config)
+  const archived = await serveTest(t, config, { readSnapshot: () => JSON.parse(readFileSync(new URL('./fixtures/overseer-snapshot.json', import.meta.url), 'utf8')) })
   const { tasks, agentActive, inspecting } = await archived.request('/overseer/snapshot')
   assert.equal(tasks.length, 10)
   assert.equal(agentActive, false)
@@ -20,9 +21,16 @@ test('mock and live Overseer snapshots preserve the collector shape and task ink
   assert.equal(taskState(tasks[0], new Set([tasks[0].key])).ink, 'inspecting')
   assert.equal(taskState({ ...tasks[2], needs: { level: 'alert' } }, new Set()).ink, 'attention')
   assert.equal(taskState(tasks.find((task) => task.step === 'verify'), new Set()).phase, 1)
+  assert.equal(taskState({ state: 'active', step: 'sre_gate', dots: [
+    { state: 'verify', cls: 'verifying' }, { state: 'sre_gate', cls: 'sre' },
+  ] }, new Set()).phase, 1)
+  assert.equal(taskState({ ...tasks[2], state: 'active', step: 'sre' }, new Set()).ink, 'sre')
+  assert.equal(taskState({ ...tasks[2], state: 'terminal', outcome: 'completed' }, new Set()).ink, 'done')
 
-  const live = await serveTest(t, { ...config, overseer: { live: true } }, { readSnapshot: () => ({ tasks: [], cleared: [] }) })
+  const live = await serveTest(t, config, { readSnapshot: () => ({ tasks: [], cleared: [] }) })
   assert.deepEqual(await live.request('/overseer/snapshot'), { tasks: [], cleared: [], agentActive: false, inspecting: [] })
+  const offline = await serveTest(t, config, { readSnapshot: () => { throw new Error('Collector missing') } })
+  assert.deepEqual(await offline.request('/overseer/snapshot', 'GET', undefined, 503), { error: 'cwf snapshot unavailable' })
 })
 
 test('chat streams activity, rejects concurrent turns and resumes only the originating tab', async (t) => {
@@ -50,7 +58,8 @@ test('chat streams activity, rejects concurrent turns and resumes only the origi
       complete()
     }, 15)
   `)
-  const app = await serveTest(t, config, { timeout: 20_000 })
+  const app = await serveTest(t, config, { timeout: 20_000,
+    readSnapshot: () => JSON.parse(readFileSync(new URL('./fixtures/overseer-snapshot.json', import.meta.url), 'utf8')) })
   const tab = '11111111-1111-1111-1111-111111111111'
   const send = (tab) => fetch(app.url + '/overseer/chat', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'check', tab }),

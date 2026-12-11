@@ -1,11 +1,27 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from './fixture.js'
+
+const { tasks } = JSON.parse(readFileSync(new URL('../server/fixtures/overseer-snapshot.json', import.meta.url), 'utf8'))
 
 test.describe.configure({ timeout: 120_000 })
 test.use({ launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader',
   '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] } })
 
 test('Overseer opens a workflow from the WebGL orb and restores focus on Escape', async ({ page, dispatch }) => {
+  dispatch.setSnapshot(tasks)
   const errors = []
+  const sent = []
+  await page.route('**/api/overseer/tasks/**', async (route) => route.fulfill({ json: {
+    events: [{ type: 'session_start', at: new Date().toISOString(), summary: 'Verification started' }],
+    sreHistory: [{ type: 'sre', at: new Date().toISOString(), summary: 'SRE passed' }],
+    overseerHistory: [{ type: 'Overseer run', at: new Date().toISOString(), summary: 'Overseer reviewed task' }],
+    actions: ['reply'],
+    prompt: { question: 'What should cwf do?', options: ['Inspect checks'], since: '2026-12-10T11:00:00Z' },
+  } }))
+  await page.route('**/api/overseer/tasks/**/actions', async (route) => {
+    sent.push(route.request().postDataJSON())
+    await route.fulfill({ json: { result: 'decided' } })
+  })
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(dispatch.url)
   await page.getByRole('link', { name: 'Overseer' }).click()
@@ -19,6 +35,10 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   await expect(detail).toBeVisible()
   await expect(detail.locator('[aria-current="step"]')).toHaveAttribute('aria-label', 'Verify')
   await expect(detail.getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', /\/pull\/85$/)
+  await expect(detail.getByRole('heading', { name: 'Main window shell' })).toBeVisible()
+  await expect(detail).toContainText('Verification started')
+  await expect(detail).toContainText('SRE passed')
+  await expect(detail).toContainText('Overseer reviewed task')
   await expect(detail).toHaveCSS('opacity', '1')
   const focused = orb.locator('.overseer-card[data-focused]')
   const canvas = await orb.locator('canvas').boundingBox()
@@ -26,12 +46,42 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   await expect(focused).toHaveCSS('width', `${expandedSize}px`)
   await expect(focused).toHaveCSS('height', `${expandedSize}px`)
   await expect(focused.locator('span')).toHaveCSS('opacity', '0')
+  expect(sent).toEqual([])
+  page.once('dialog', (dialog) => dialog.accept())
+  await detail.getByRole('button', { name: 'Inspect checks' }).click()
+  await expect(detail.getByRole('status')).toHaveText('Sent to cwf.')
+  expect(sent).toEqual([{ action: 'reply', choice: 'Inspect checks', since: '2026-12-10T11:00:00Z' }])
   await page.keyboard.press('Escape')
   await expect(detail).toHaveCount(0)
   await expect(card).toBeFocused()
   await page.getByRole('link', { name: 'Staging' }).click()
   await expect(orb.locator('canvas')).toHaveCount(0)
   expect(errors).toEqual([])
+})
+
+test('Overseer and Organism fill the main area and handle snapshot edge cases', async ({ page, dispatch }) => {
+  await page.goto(dispatch.url + '/overseer')
+  const main = page.getByRole('main')
+  await expect(main).toHaveCSS('padding', '0px')
+  await expect(page.getByText('No cwf workflows found')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Workflow orb' })).toHaveCSS('border-top-width', '0px')
+  let snapshotUnavailable = true
+  await page.route('**/api/overseer/snapshot', (route) => snapshotUnavailable
+    ? route.fulfill({ status: 503, json: { error: 'cwf snapshot unavailable' } }) : route.continue())
+  await expect(page.getByRole('alert')).toHaveText('cwf unavailable. Retrying…')
+  snapshotUnavailable = false
+  dispatch.setSnapshot(Array.from({ length: 26 }, (_, index) => ({
+    ...tasks[0], key: `task-${index}`, task_id: `task-${index}`, name: `Workflow ${index}`,
+    state: index === 25 ? 'active' : 'done', step: index === 25 ? 'verify' : null, needs: { level: 'none' },
+  })))
+  await expect(page.getByText('Showing 24 of 26 workflows')).toBeVisible()
+  await expect(page.locator('.overseer-card')).toHaveCount(24)
+  await expect(page.locator('.overseer-card').first()).toHaveText('Workflow 25')
+  await page.getByRole('link', { name: 'Organism' }).click()
+  await expect(main).toHaveCSS('padding', '0px')
+  await expect(page.locator('iframe[title="Organism"]')).toHaveCSS('border-top-width', '0px')
+  await page.getByRole('link', { name: 'Overview' }).click()
+  await expect(main).not.toHaveCSS('padding', '0px')
 })
 
 test.describe('Overseer chat', () => {

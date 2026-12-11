@@ -269,6 +269,7 @@ export function mountOrb(P5, node, scene, onReturn, onUnavailable) {
       p.blendMode(p.ADD)
       drawCore(sphereScale, pitch, yaw, agentActive, event, reduced)
       root.style.setProperty('--detail-opacity', easeBetween(progress, 0.72, 1))
+      root.style.setProperty('--detail-visibility', progress > 0.72 ? 'visible' : 'hidden')
 
       const leads = []
       const nextRods = new Map()
@@ -351,5 +352,6 @@ export function mountOrb(P5, node, scene, onReturn, onUnavailable) {
     instance.remove()
     gl?.getExtension('WEBGL_lose_context')?.loseContext()
     root.style.removeProperty('--detail-opacity')
+    root.style.removeProperty('--detail-visibility')
   }
 }
