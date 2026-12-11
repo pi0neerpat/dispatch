@@ -88,7 +88,7 @@ export default function TaskDetail({ task, inspecting, returning }) {
   const actions = detail?.actions ?? []
   const textActions = actions.filter((action) => action !== 'reply')
   const telemetry = detail?.telemetry
-  const { tokens, costUsd } = telemetry?.usage ?? {}
+  const { tokens, costUsd, costEstimated } = telemetry?.usage ?? {}
   const wallSeconds = telemetry?.wallSeconds
   const agentSeconds = telemetry?.agentSeconds
   const durationScale = Math.max(wallSeconds ?? 0, agentSeconds ?? 0)
@@ -131,11 +131,11 @@ export default function TaskDetail({ task, inspecting, returning }) {
           </ol>}
       </div>
       <div className="cockpit-instruments">
-        <div className="cockpit-panel cockpit-cost" title="Usage reported by task sessions">
+        <div className="cockpit-panel cockpit-cost" title={costEstimated ? 'Estimated cost from recorded token usage' : 'Usage reported by task sessions'}>
           <CircleDollarSign size={18} aria-hidden="true" />
           <span>{[Number.isFinite(tokens) && `${tokenCount.format(tokens)} tokens`,
-            Number.isFinite(costUsd) && `${usd.format(costUsd)} reported cost`].filter(Boolean).join(' · ') ||
-            (detail ? 'No recorded usage' : 'Loading usage…')}</span>
+            Number.isFinite(costUsd) && `${usd.format(costUsd)} ${costEstimated ? 'estimated cost' : 'reported cost'}`].filter(Boolean).join(' · ') ||
+            (query.isError ? 'Usage unavailable' : detail ? 'No recorded usage' : 'Loading usage…')}</span>
         </div>
         <dl className="cockpit-panel cockpit-times">
           <TimeRow name="Wall clock" seconds={wallSeconds} scale={durationScale} icon={Clock} />

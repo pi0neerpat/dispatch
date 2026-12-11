@@ -1,4 +1,5 @@
 import { open, readdir, readlink, realpath, stat } from 'node:fs/promises'
+import { readSessionEvents } from './sessionUsage.js'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { cwfEnv, httpError, run } from './process.js'
 
@@ -94,7 +95,7 @@ export function parseStepins(text, since) {
   return { since, rows, total: total ?? rows.reduce((sum, r) => sum + r.count, 0) }
 }
 
-export async function readTaskDetail(config, repoKey, taskId) {
+export async function readTaskDetail(config, repoKey, taskId, { includeSessionUsage = false } = {}) {
   if (!validSegment(repoKey) || !validSegment(taskId)) throw httpError(400, 'Invalid task identifier')
   const workflowsRoot = await realpath(resolve(config.cwfStateRoot, 'workflows')).catch(() => null)
   if (!workflowsRoot) throw httpError(404, 'Task not found')
@@ -106,17 +107,18 @@ export async function readTaskDetail(config, repoKey, taskId) {
   const task = await readJsonFile(join(taskDir, 'task.json'))
   if (!task || typeof task !== 'object' || Array.isArray(task)) throw httpError(404, 'Task not found')
 
-  const [watcherConfig, events, entries, resultNames, sreNames] = await Promise.all([
+  const [watcherConfig, events, entries, resultNames, sreNames, sessionEvents] = await Promise.all([
     readJsonFile(join(taskDir, 'watcher-config.json')),
     readJsonlTail(join(taskDir, 'events.jsonl'), MAX_EVENTS),
     readdir(taskDir).catch(() => []),
     readdir(join(taskDir, 'results')).catch(() => []),
     readdir(join(taskDir, 'sre')).catch(() => []),
+    includeSessionUsage ? readSessionEvents(join(taskDir, 'events.jsonl')) : null,
   ])
 
   const results = (await Promise.all(resultNames
     .filter((name) => name.endsWith('.json'))
-    .slice(0, MAX_RESULTS)
+    .slice(0, includeSessionUsage ? resultNames.length : MAX_RESULTS)
     .map(async (name) => {
       const data = await readJsonFile(join(taskDir, 'results', name), 65_536)
       return data && typeof data === 'object' ? { file: name, ...data } : null
@@ -146,7 +148,8 @@ export async function readTaskDetail(config, repoKey, taskId) {
       return { name, kind: 'text', text: file.text, truncated: file.truncated }
     }))).filter(Boolean)
 
-  return { key: `${repoKey}/${taskId}`, repo_key: repoKey, task_id: taskId, task, watcherConfig, events, results, reviewPackage, sreArtifacts }
+  return { key: `${repoKey}/${taskId}`, repo_key: repoKey, task_id: taskId, task, watcherConfig, events, results, reviewPackage, sreArtifacts,
+    ...(includeSessionUsage ? { sessionEvents } : {}) }
 }
 
 async function readReleases(shareRoot) {

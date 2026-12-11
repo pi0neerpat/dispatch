@@ -48,6 +48,13 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   await card.click({ force: true }) // The card moves with the orb.
   const detail = page.getByRole('region', { name: 'Workflow detail' })
   await expect(detail).toBeVisible()
+  await page.route(`**/api/overseer/tasks/${repo_key}/${task_id}`, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    body.telemetry.usage = { tokens: 1234, costUsd: 0.42, costEstimated: true }
+    await route.fulfill({ response, json: body })
+  })
+  await expect(detail.locator('.cockpit-cost')).toContainText('1,234 tokens · $0.42 estimated cost')
   await expect(detail.locator('.overseer-task-timeline canvas')).toBeVisible()
   await expect(detail.getByRole('list', { name: 'Actual phase sessions in order' })).toContainText('verify')
   await expect(detail.getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', /\/pull\/85$/)

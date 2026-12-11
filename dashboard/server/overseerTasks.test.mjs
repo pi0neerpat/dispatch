@@ -117,6 +117,8 @@ test('cockpit replies through the authenticated cwf inbox and rejects stale choi
 
 test('cockpit exposes event-backed phase timing and safe task links', async (t) => {
   const config = fixture(t)
+  config.codexHome = join(config.root, 'codex-home')
+  config.claudeConfigDir = join(config.root, 'claude-home')
   const dir = await taskFixture(config, 'active')
   const now = Date.now()
   const task = JSON.parse(await readFile(join(dir, 'task.json'), 'utf8'))
@@ -154,7 +156,9 @@ test('cockpit exposes event-backed phase timing and safe task links', async (t) 
   assert.equal(detail.telemetry.model.name, 'opus')
   assert.equal(detail.telemetry.model.harness, 'claude')
   assert.ok(detail.telemetry.wallSeconds >= detail.telemetry.agentSeconds)
-  assert.deepEqual(detail.telemetry.usage, { tokens: 650, costUsd: 0.42 })
+  assert.equal(detail.telemetry.usage.tokens, 650)
+  assert.ok(Math.abs(detail.telemetry.usage.costUsd - 0.4202905) < 1e-9)
+  assert.equal(detail.telemetry.usage.costEstimated, true)
   assert.equal(detail.telemetry.specUrl, `https://github.com/example/repo/blob/${'a'.repeat(40)}/plans/task.md`)
   assert.equal(detail.telemetry.prUrl, 'https://github.com/example/repo/pull/42')
 
@@ -170,4 +174,61 @@ test('cockpit exposes event-backed phase timing and safe task links', async (t) 
   assert.equal(terminal.telemetry.agentSeconds, 4)
   assert.equal(terminal.telemetry.model, null)
   assert.equal(terminal.telemetry.specUrl, null)
+})
+
+test('cockpit counts task rollouts once and estimates unreported costs', async (t) => {
+  const config = fixture(t)
+  config.codexHome = join(config.root, 'codex-home')
+  config.claudeConfigDir = join(config.root, 'claude-home')
+  const bravo = join(config.root, 'codex-bravo')
+  const dir = await taskFixture(config, 'terminal')
+  const time = (seconds) => new Date(Date.UTC(2026, 11, 11, 19, 0, seconds)).toISOString()
+  const event = (session_id, phase, harness, model, seconds, extra = {}) =>
+    ({ type: 'session_start', session_id, phase, harness, model, at: time(seconds), ...extra })
+  const jsonl = (items) => items.map(JSON.stringify).join('\n') + '\n'
+  await writeFile(join(dir, 'events.jsonl'), jsonl([
+    event('synthetic-build', 'build', 'codex', 'gpt-6.2-sol', 0, { codex_home: bravo }),
+    event('resumed-build', 'build', 'codex', 'gpt-6.2-sol', 40, { thread_id: 'native-build', codex_home: bravo }),
+    event('reported-verify', 'verify', 'codex', 'gpt-6.2-sol', 60, { thread_id: 'native-verify' }),
+    event('verify-alias', 'verify', 'codex', 'gpt-6.2-sol', 80, { thread_id: 'native-verify' }),
+    event('unknown-model', 'review_fix', 'codex', 'new-model', 100, { thread_id: 'native-fix' }),
+    event('native-review', 'review', 'claude', 'opus', 120),
+  ]))
+  const rollout = async (home, id, cwd, at, total) => {
+    const sessions = join(home, 'sessions', '2026', '12', '11')
+    await mkdir(sessions, { recursive: true })
+    const entry = (usage) => ({ type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: usage } } })
+    await writeFile(join(sessions, `rollout-2026-12-11T11-00-00-${id}.jsonl`), jsonl([
+      { type: 'session_meta', payload: { id, cwd, timestamp: at } },
+      entry({ total_tokens: 1 }),
+      entry(total),
+      { type: 'event_msg', payload: { type: 'token_count', info: null } },
+    ]) + '{incomplete')
+  }
+  await rollout(bravo, 'native-build', config.root, time(2), {
+    input_tokens: 100, cached_input_tokens: 40, output_tokens: 20, total_tokens: 120,
+  })
+  await rollout(bravo, 'unrelated', join(config.root, 'other'), time(3), { total_tokens: 9_000 })
+  await rollout(config.codexHome, 'native-verify', config.root, time(62), { total_tokens: 8_000 })
+  await rollout(config.codexHome, 'native-fix', config.root, time(102), { total_tokens: 50 })
+  await mkdir(join(dir, 'results'))
+  await writeFile(join(dir, 'results', 'reported-verify.json'), JSON.stringify({
+    session_id: 'reported-verify', usage: { total_tokens: 55 }, total_cost_usd: 0.12,
+  }))
+  const projects = join(config.claudeConfigDir, 'projects')
+  const claudeProject = join(projects, config.root.replace(/[^a-z0-9-]/gi, '-'))
+  await mkdir(claudeProject, { recursive: true })
+  const assistant = (output_tokens) => ({ type: 'assistant', message: { id: 'msg-1', model: 'claude-opus-5-5',
+    usage: { input_tokens: 10, cache_read_input_tokens: 30, cache_creation_input_tokens: 5, output_tokens },
+  } })
+  await writeFile(join(claudeProject, 'native-review.jsonl'), jsonl([assistant(1), assistant(15)]))
+  await mkdir(join(projects, 'unrelated'))
+  await writeFile(join(projects, 'unrelated', 'native-review.jsonl'), jsonl([assistant(9_000)]))
+  await appendFile(join(dir, 'events.jsonl'), jsonl(Array.from({ length: 400 }, () => ({ type: 'status_update' }))))
+
+  const app = await serveTest(t, config)
+  const { telemetry: { usage } } = await app.request('/overseer/tasks/repo/task')
+  assert.equal(usage.tokens, 120 + 55 + 50 + 60)
+  assert.equal(usage.costEstimated, true)
+  assert.ok(Math.abs(usage.costUsd - (0.12 + (162 + 50 + 463.75) / 1e6)) < 1e-9)
 })

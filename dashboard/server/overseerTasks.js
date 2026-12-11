@@ -4,6 +4,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { readInboxKey } from './inbox.js'
 import { buildWorkflowSre, readJsonFile, readJsonlTail, readTaskDetail } from './observability.js'
 import { cwfEnv, failure, httpError, route, run } from './process.js'
+import { nativeUsageReader, priceUsage, sessionId } from './sessionUsage.js'
 
 const actions = ['reply', 'resume', 'nudge', 'feedback']
 const terminalStates = new Set(['cancelled', 'done', 'merged', 'terminal'])
@@ -52,12 +53,11 @@ function taskSpecUrl(task, origin) {
   return null
 }
 
-async function recordedUsage(config, { task, events, results, repo_key, task_id }) {
-  // shortcut: only task-recorded usage, include native transcripts when cwf records their provider session IDs.
-  const sessions = new Map(events.filter((event) => event.type === 'session_start' &&
-    typeof event.session_id === 'string' && /^[a-z0-9-]{1,80}$/i.test(event.session_id))
-    .map((event) => [event.session_id, { harness: event.harness, phase: event.phase }]))
-  if (task.session?.id && !sessions.has(task.session.id)) sessions.set(task.session.id, { harness: task.session.harness })
+async function recordedUsage(config, { task, sessionEvents, results, repo_key, task_id }) {
+  const sessions = new Map(sessionEvents.map((event) => [event.session_id, event]))
+  if (sessionId(task.session?.id) && !sessions.has(task.session.id)) {
+    sessions.set(task.session.id, { ...task.session, at: task.session.started_at })
+  }
   const sreDir = resolve(config.cwfStateRoot, 'workflows', repo_key, task_id, 'sre')
   const workerIds = [...sessions].filter(([, { phase }]) => srePhases.has(phase)).map(([id]) => id)
   const workers = await Promise.all(workerIds.map(async (id) =>
@@ -67,20 +67,29 @@ async function recordedUsage(config, { task, events, results, repo_key, task_id 
     const id = result.session_id ?? result.file.replace(/\.json$/, '')
     if (sessions.has(id) && (result.usage || Number.isFinite(result.total_cost_usd))) reports.set(id, result)
   }
-  const counts = []
-  const costs = []
-  for (const [id, { usage, total_cost_usd: cost }] of reports) {
-    const parts = [usage?.input_tokens, usage?.output_tokens]
-    if (sessions.get(id).harness === 'claude') parts.push(usage?.cache_creation_input_tokens, usage?.cache_read_input_tokens)
-    const known = parts.filter((value) => Number.isSafeInteger(value) && value >= 0)
-    const count = usage?.total_tokens ?? (known.length ? known.reduce((total, value) => total + value, 0) : null)
-    if (Number.isSafeInteger(count) && count >= 0) counts.push(count)
-    if (Number.isFinite(cost) && cost >= 0) costs.push(cost)
+  const nativeUsage = nativeUsageReader(config, task)
+  const matched = await Promise.all([...sessions].map(async ([id, session]) => ({
+    id,
+    report: reports.get(id),
+    session,
+    native: await nativeUsage(id, session),
+  })))
+  const totals = { tokens: null, costUsd: null, costEstimated: false }
+  const counted = new Set()
+  for (const { id, report, session, native } of matched.sort((a, b) => Number(!!b.report) - Number(!!a.report))) {
+    const key = native?.id ?? `${session.harness}:${id}`
+    if (counted.has(key)) continue
+    const reported = priceUsage(report?.usage, session.harness, report?.model ?? session.model)
+    const usage = reported ?? await native?.read()
+    const reportedCost = report?.total_cost_usd
+    const hasReportedCost = Number.isFinite(reportedCost) && reportedCost >= 0
+    if (!usage && !hasReportedCost) continue
+    counted.add(key)
+    if (usage) totals.tokens = (totals.tokens ?? 0) + usage.tokens
+    totals.costUsd = (totals.costUsd ?? 0) + (hasReportedCost ? reportedCost : usage.costUsd)
+    totals.costEstimated ||= !hasReportedCost
   }
-  return {
-    tokens: counts.length ? counts.reduce((total, count) => total + count, 0) : null,
-    costUsd: costs.length ? costs.reduce((total, cost) => total + cost, 0) : null,
-  }
+  return totals
 }
 
 function taskTelemetry(task, events) {
@@ -213,8 +222,8 @@ function readSreHistory(detail) {
     String(first.at ?? '').localeCompare(String(second.at ?? ''))).slice(-12)
 }
 
-async function readDetail(config, { repo, taskId }) {
-  const detail = await readTaskDetail(config, repo, taskId)
+async function readDetail(config, { repo, taskId }, includeSessionUsage = false) {
+  const detail = await readTaskDetail(config, repo, taskId, { includeSessionUsage })
   if (detail.task.repo_key !== repo || detail.task.task_id !== taskId) throw httpError(404, 'Task not found')
   return detail
 }
@@ -271,7 +280,7 @@ const reviewItem = (items) => items.find((item) => item.lane === 'review' && ite
 export function router(config) {
   return Router()
     .get('/overseer/tasks/:repo/:taskId', route(async (req, res) => {
-      const detail = await readDetail(config, req.params)
+      const detail = await readDetail(config, req.params, true)
       const { task } = detail
       const [overseerHistory, items, usage] = await Promise.all([
         readOverseerHistory(config, detail),
