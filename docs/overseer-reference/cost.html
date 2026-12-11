@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overseer cumulative token cost</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#020503;color:#9deb9b;font:13px/1.45 ui-monospace,monospace}
+main{max-width:555px;margin:auto;padding:7px 9px;background:#08140d;border:1px solid #3b7347}
+figure{margin:0}
+canvas{display:block}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+<main>
+  <figure aria-label="Cumulative token cost in US dollars for one completed CWF workflow" aria-describedby="cost-summary">
+    <div id="chart" aria-hidden="true"></div>
+    <p class="sr" id="cost-summary">One merged CWF v2 workflow. The 18 Claude sessions were matched by recorded native session identifier to complete estimated cost totals in the local AgentsView archive. Each segment shows one phase session in workflow order and receives equal horizontal space. Cost rises from zero to $10.426375. The dashed line is $6.967770, the mean cumulative cost across this workflow's 18 phase-end checkpoints.</p>
+    <ol class="sr" id="checkpoints" aria-label="Cumulative cost by phase session"></ol>
+  </figure>
+</main>
+<script src="../../dashboard/node_modules/p5/lib/p5.min.js"></script>
+<script>
+const sessions = [["build", 2820995], ["verify", 821830], ["design_audit", 452073], ["review", 277849], ["build", 388968], ["verify", 707174], ["design_audit", 494892], ["review", 250920], ["build", 735639], ["verify", 412152], ["build", 362472], ["verify", 779090], ["design_audit", 328323], ["review", 194225], ["build", 235293], ["verify", 583312], ["design_audit", 299801], ["review", 281367]];
+const phases = {
+  build: ['Build', '#3ddc84'],
+  verify: ['Verify', '#e9edf2'],
+  design_audit: ['Design audit', '#5edacf'],
+  review: ['Review', '#ac8aff']
+};
+const usd = (cost, places = 2) => '$' + (cost / 1e6).toFixed(places);
+
+let cumulative = 0;
+const checkpoints = sessions.map(([phase, cost]) => [phase, cumulative += cost]);
+const average = checkpoints.reduce((sum, [, cost]) => sum + cost, 0) / checkpoints.length;
+const list = document.querySelector('#checkpoints');
+for (const [phase, cost] of checkpoints) {
+  const item = document.createElement('li');
+  item.textContent = phases[phase][0] + ', ' + usd(cost, 6) + ' cumulative';
+  list.append(item);
+}
+
+new p5(p => {
+  const host = document.querySelector('#chart');
+  const height = 158;
+  p.setup = () => {
+    p.pixelDensity(1);
+    p.createCanvas(host.clientWidth, height).parent(host);
+    p.noLoop();
+    new ResizeObserver(() => {
+      if (p.width !== host.clientWidth) p.resizeCanvas(host.clientWidth, height);
+    }).observe(host);
+  };
+
+  p.draw = () => {
+    const left = 39, right = p.width - 56, top = 14, bottom = 140;
+    const max = Math.ceil(cumulative / 2e6) * 2e6;
+    const x = index => left + (right - left) * index / checkpoints.length;
+    const y = cost => bottom - (bottom - top) * cost / max;
+    p.clear();
+    p.textFont('monospace');
+    p.textSize(10);
+    p.textAlign(p.RIGHT, p.CENTER);
+    for (const cost of [0, max / 2, max]) {
+      p.stroke('#24492e');
+      p.strokeWeight(1);
+      p.line(left, y(cost), right, y(cost));
+      p.noStroke();
+      p.fill('#a9c4a8');
+      p.text('$' + cost / 1e6, left - 6, y(cost));
+    }
+
+    p.stroke('#ffcc71');
+    p.drawingContext.setLineDash([4, 4]);
+    p.line(left, y(average), right + 9, y(average));
+    p.drawingContext.setLineDash([]);
+
+    let prior = 0;
+    checkpoints.forEach(([phase, cost], index) => {
+      p.stroke(phases[phase][1]);
+      p.strokeWeight(2.5);
+      p.line(x(index), y(prior), x(index + 1), y(cost));
+      prior = cost;
+    });
+    p.noStroke();
+    p.fill(phases[checkpoints.at(-1)[0]][1]);
+    p.circle(right, y(cumulative), 5);
+    p.fill('#c6e9c7');
+    p.text(usd(cumulative), p.width - 2, y(cumulative));
+    p.fill('#ffcc71');
+    p.text(usd(average), p.width - 2, y(average));
+  };
+});
+</script>
+</html>

@@ -1,12 +1,171 @@
 import { Router } from 'express'
 import { realpath } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { readInboxKey } from './inbox.js'
 import { buildWorkflowSre, readJsonFile, readJsonlTail, readTaskDetail } from './observability.js'
 import { cwfEnv, failure, httpError, route, run } from './process.js'
 
 const actions = ['reply', 'resume', 'nudge', 'feedback']
-const complete = new Set(['cancelled', 'cleanup', 'done', 'merged', 'terminal'])
+const terminalStates = new Set(['cancelled', 'done', 'merged', 'terminal'])
+const complete = new Set([...terminalStates, 'cleanup'])
+const srePhases = new Set(['sre', 'sre_gate', 'sre_deploy'])
+
+const timestamp = (value) => {
+  const parsed = typeof value === 'string' ? Date.parse(value) : NaN
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function githubOrigin(value) {
+  if (typeof value !== 'string') return null
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' || url.hostname !== 'github.com' || url.port || url.username || url.password ||
+        url.search || url.hash || !/^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?\/?$/.test(url.pathname)) return null
+    return `https://github.com${url.pathname.replace(/\.git\/?$/, '').replace(/\/$/, '')}`
+  } catch { return null }
+}
+
+function githubSpecUrl(value) {
+  if (typeof value !== 'string') return null
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' || url.hostname !== 'github.com' || url.port || url.username || url.password ||
+        url.search || url.hash || url.pathname.includes('%') ||
+        !/^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/blob\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+$/.test(url.pathname)) return null
+    return url.href
+  } catch { return null }
+}
+
+function taskSpecUrl(task, origin) {
+  const explicit = githubSpecUrl(task.spec_url || task.spec?.url)
+  if (explicit) return explicit
+  const { path, revision } = task.spec ?? {}
+  if (!origin || typeof path !== 'string' || !isAbsolute(path) ||
+      typeof revision !== 'string' || !/^[a-f0-9]{40}$/i.test(revision)) return null
+  for (const root of [task.worktree, task.primary_checkout]) {
+    if (typeof root !== 'string' || !isAbsolute(root)) continue
+    const file = relative(root, path).split(sep).join('/')
+    if (/^plans\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.md$/i.test(file)) {
+      return githubSpecUrl(`${origin}/blob/${revision}/${file}`)
+    }
+  }
+  return null
+}
+
+async function recordedUsage(config, { task, events, results, repo_key, task_id }) {
+  // shortcut: only task-recorded usage, include native transcripts when cwf records their provider session IDs.
+  const sessions = new Map(events.filter((event) => event.type === 'session_start' &&
+    typeof event.session_id === 'string' && /^[a-z0-9-]{1,80}$/i.test(event.session_id))
+    .map((event) => [event.session_id, { harness: event.harness, phase: event.phase }]))
+  if (task.session?.id && !sessions.has(task.session.id)) sessions.set(task.session.id, { harness: task.session.harness })
+  const sreDir = resolve(config.cwfStateRoot, 'workflows', repo_key, task_id, 'sre')
+  const workerIds = [...sessions].filter(([, { phase }]) => srePhases.has(phase)).map(([id]) => id)
+  const workers = await Promise.all(workerIds.map(async (id) =>
+    [id, await readJsonFile(resolve(sreDir, `worker-${id}.json`), 65_536)]))
+  const reports = new Map(workers.filter(([, data]) => data?.type === 'result'))
+  for (const result of results) {
+    const id = result.session_id ?? result.file.replace(/\.json$/, '')
+    if (sessions.has(id) && (result.usage || Number.isFinite(result.total_cost_usd))) reports.set(id, result)
+  }
+  const counts = []
+  const costs = []
+  for (const [id, { usage, total_cost_usd: cost }] of reports) {
+    const parts = [usage?.input_tokens, usage?.output_tokens]
+    if (sessions.get(id).harness === 'claude') parts.push(usage?.cache_creation_input_tokens, usage?.cache_read_input_tokens)
+    const known = parts.filter((value) => Number.isSafeInteger(value) && value >= 0)
+    const count = usage?.total_tokens ?? (known.length ? known.reduce((total, value) => total + value, 0) : null)
+    if (Number.isSafeInteger(count) && count >= 0) counts.push(count)
+    if (Number.isFinite(cost) && cost >= 0) costs.push(cost)
+  }
+  return {
+    tokens: counts.length ? counts.reduce((total, count) => total + count, 0) : null,
+    costUsd: costs.length ? costs.reduce((total, cost) => total + cost, 0) : null,
+  }
+}
+
+function taskTelemetry(task, events) {
+  const created = timestamp(task.timestamps?.created)
+  const open = new Map()
+  const sessions = []
+  for (const event of events) {
+    if (!['session_start', 'session_end'].includes(event.type)) continue
+    const id = typeof event.session_id === 'string' ? event.session_id : null
+    const at = typeof event.at === 'string' && timestamp(event.at) !== null ? event.at : null
+    if (event.type === 'session_start') {
+      const session = {
+        phase: typeof event.phase === 'string' ? event.phase : null,
+        startAt: at,
+        endAt: null,
+        seconds: null,
+        model: typeof event.model === 'string' && event.model ? event.model : null,
+        harness: typeof event.harness === 'string' && event.harness ? event.harness : null,
+        active: false,
+      }
+      sessions.push(session)
+      if (id) {
+        const pending = open.get(id) ?? []
+        pending.push(session)
+        open.set(id, pending)
+      }
+    } else if (id && open.has(id)) {
+      const pending = open.get(id)
+      const session = pending.shift()
+      if (!pending.length) open.delete(id)
+      if (session && session.startAt && at && timestamp(at) >= timestamp(session.startAt)) {
+        session.endAt = at
+        session.seconds = Math.floor((timestamp(at) - timestamp(session.startAt)) / 1000)
+      }
+    }
+  }
+
+  const now = Date.now()
+  const activeSessions = [...open.values()].flat()
+  for (const session of activeSessions) {
+    if (task.state === 'active' && session.startAt && task.session?.ended !== true) {
+      session.active = true
+      session.seconds = Math.max(0, Math.floor((now - timestamp(session.startAt)) / 1000))
+    }
+  }
+  const workflowSessions = activeSessions.filter((session) => !srePhases.has(session.phase))
+  const current = workflowSessions.slice().reverse().find((session) =>
+    session.active && session.model && session.phase === task.step) ||
+    workflowSessions.slice().reverse().find((session) => session.active && session.model)
+  const taskSession = task.state === 'active' && task.session?.ended !== true &&
+    !srePhases.has(task.step) &&
+    task.session?.step === task.step && typeof task.session?.model === 'string' && task.session.model
+    ? { name: task.session.model, harness: task.session.harness || null }
+    : null
+  const model = current ? { name: current.model, harness: current.harness } : taskSession
+  const finalTransition = events.findLast((event) => ['transition', 'v2_state'].includes(event.type) &&
+    terminalStates.has(event.to) && timestamp(event.at) !== null)
+  const wallEnd = terminalStates.has(task.state)
+    ? timestamp(finalTransition?.at) ?? timestamp(task.timestamps?.updated)
+    : now
+  const wallSeconds = created !== null && Number.isFinite(wallEnd) && wallEnd >= created
+    ? Math.floor((wallEnd - created) / 1000)
+    : null
+  const durations = sessions.map((session) => session.seconds).filter(Number.isFinite)
+  const elapsedSessions = sessions.map((session) => ({
+    phase: session.phase,
+    start: created !== null && timestamp(session.startAt) !== null ? (timestamp(session.startAt) - created) / 1000 : null,
+    end: created !== null && timestamp(session.endAt) !== null ? (timestamp(session.endAt) - created) / 1000 : null,
+    startAt: session.startAt,
+    endAt: session.endAt,
+    seconds: session.seconds,
+    model: session.model,
+    harness: session.harness,
+    active: session.active,
+  }))
+  const origin = githubOrigin(task.github_origin)
+  return {
+    sessions: elapsedSessions,
+    wallSeconds,
+    agentSeconds: durations.length ? durations.reduce((total, seconds) => total + seconds, 0) : null,
+    model,
+    specUrl: taskSpecUrl(task, origin),
+    prUrl: origin && Number.isSafeInteger(task.pr) && task.pr > 0 ? `${origin}/pull/${task.pr}` : null,
+  }
+}
 
 async function readOverseerHistory(config, detail) {
   const root = resolve(config.cwfStateRoot, 'overseer')
@@ -114,9 +273,10 @@ export function router(config) {
     .get('/overseer/tasks/:repo/:taskId', route(async (req, res) => {
       const detail = await readDetail(config, req.params)
       const { task } = detail
-      const [overseerHistory, items] = await Promise.all([
+      const [overseerHistory, items, usage] = await Promise.all([
         readOverseerHistory(config, detail),
         needsInbox(task) ? inboxItems(config, task).catch(() => null) : [],
+        recordedUsage(config, detail),
       ])
       const decision = decisionItem(items ?? [])
       const eligible = cliActions(task)
@@ -125,7 +285,11 @@ export function router(config) {
       const prompt = decision ? { question: decision.question, options: decision.options, since: decision.since } :
         task.state === 'paused' && task.escalation?.question ? { question: task.escalation.question, options: [] } : null
       res.set('Cache-Control', 'no-store').json({
-        task: { task_id: task.task_id, state: task.state, step: task.step, outcome: task.outcome, timestamps: task.timestamps },
+        task: {
+          task_id: task.task_id, state: task.state, step: task.step, outcome: task.outcome, timestamps: task.timestamps,
+          reviewFix: Boolean(task.product_feedback || task.last_review?.status === 'NEEDS_WORK'),
+        },
+        telemetry: { ...taskTelemetry(task, detail.events), usage },
         events: detail.events.slice(-12),
         sreHistory: readSreHistory(detail),
         overseerHistory,

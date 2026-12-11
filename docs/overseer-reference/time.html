@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overseer wall-clock and agent time</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#020503;color:#9deb9b;font:13px/1.45 ui-monospace,monospace}
+main{max-width:555px;margin:auto;padding:7px 9px;background:#08140d;border:1px solid #3b7347}
+.comparison{position:relative;padding-bottom:21px}
+.metric{
+  display:grid;grid-template-columns:30px minmax(0,1fr) 78px;align-items:center;
+  width:100%;height:44px;padding:0 8px;border:1px solid transparent;gap:4px;background:transparent;
+  color:#9deb9b;font:inherit;text-align:right;cursor:help
+}
+.metric+ .metric{border-top-color:#24492e}
+.metric:focus-visible{outline:2px solid #ffcc71;outline-offset:-2px}
+.metric[aria-expanded="true"]{border-color:#3b7347}
+.metric svg{display:block}
+.duration{grid-column:3;font-variant-numeric:tabular-nums}
+.agent,.agent .duration{color:#cbe7cc}
+#bars{position:absolute;top:0;left:43px;right:93px;height:88px;pointer-events:none}
+canvas{display:block}
+.label{position:absolute;top:89px;left:0;right:0;text-align:center;color:#cbe7cc;font-size:11px;opacity:0;pointer-events:none}
+.metric:focus-visible .label,.metric[aria-expanded="true"] .label{opacity:1}
+@media (hover:hover){
+  .metric:hover{border-color:#3b7347}
+  .metric:hover .label{opacity:1}
+  .comparison:hover .metric[aria-expanded="true"]:not(:hover):not(:focus-visible) .label{opacity:0}
+}
+.comparison:focus-within .metric[aria-expanded="true"]:not(:focus) .label{opacity:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+<main aria-label="Recorded CWF workflow durations">
+  <div class="comparison">
+    <button class="metric wall" type="button" aria-label="Wall clock: 2 hours, 30 minutes, 49 seconds" aria-describedby="wall-definition" aria-expanded="false">
+      <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+        <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+      </svg>
+      <span class="duration" aria-hidden="true">2:30:49</span>
+      <span class="label" aria-hidden="true">Wall clock · creation to terminal</span>
+    </button>
+    <button class="metric agent" type="button" aria-label="Agent time: 1 hour, 13 minutes, 33 seconds" aria-describedby="agent-definition" aria-expanded="false">
+      <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="5" y="6" width="14" height="12" rx="2"/><path d="M12 3v3M3 9v6m18-6v6m-12-4h.01m6 0h.01m-5 4h4"/>
+      </svg>
+      <span class="duration" aria-hidden="true">1:13:33</span>
+      <span class="label" aria-hidden="true">Agent time · 18 phase sessions</span>
+    </button>
+    <div id="bars" aria-hidden="true"></div>
+  </div>
+  <p class="sr" id="wall-definition">For merged PR 105, from CWF task creation to entry into terminal merged state, including pauses. Exact duration 9049.212134 seconds.</p>
+  <p class="sr" id="agent-definition">Sum of 18 CWF phase session start-to-end intervals. These intervals did not overlap, so the sum is also their union. Excludes time between sessions. Subagents are not counted separately, and this is elapsed session time rather than processor time. Exact duration 4413.125805 seconds.</p>
+</main>
+<script src="../../dashboard/node_modules/p5/lib/p5.min.js"></script>
+<script>
+const wallSeconds = 9049.212134;
+const agentSeconds = 4413.125805;
+const controls = document.querySelectorAll('.metric');
+for (const button of controls) {
+  button.addEventListener('click', () => {
+    const expanded = button.getAttribute('aria-expanded') === 'false';
+    for (const control of controls) control.setAttribute('aria-expanded', control === button && expanded);
+  });
+  button.addEventListener('keydown', event => {
+    if (event.key === 'Escape') button.setAttribute('aria-expanded', 'false');
+  });
+}
+
+new p5(p => {
+  const host = document.querySelector('#bars');
+  const height = 88;
+  p.setup = () => {
+    p.pixelDensity(1);
+    p.createCanvas(host.clientWidth, height).parent(host);
+    p.noLoop();
+    new ResizeObserver(() => {
+      if (p.width !== host.clientWidth) p.resizeCanvas(host.clientWidth, height);
+    }).observe(host);
+  };
+  p.draw = () => {
+    p.clear();
+    const length = p.width - 2;
+    p.noStroke();
+    p.fill('#9deb9b');
+    p.rect(1, 18, length, 8);
+    p.stroke('#3b7347');
+    p.line(1, 66, p.width - 1, 66);
+    p.noStroke();
+    p.fill('#cbe7cc');
+    p.rect(1, 62, length * agentSeconds / wallSeconds, 8);
+  };
+});
+</script>
+</html>

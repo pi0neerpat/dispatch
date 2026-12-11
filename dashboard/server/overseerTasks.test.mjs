@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
@@ -113,4 +113,61 @@ test('cockpit replies through the authenticated cwf inbox and rejects stale choi
   })
   await app.request('/overseer/tasks/repo/task/actions', 'POST', { action: 'feedback', message: 'ship it' })
   assert.deepEqual(writes.at(-1), { url: '/api/feedback', body: { task_id: 'task', text: 'ship it' } })
+})
+
+test('cockpit exposes event-backed phase timing and safe task links', async (t) => {
+  const config = fixture(t)
+  const dir = await taskFixture(config, 'active')
+  const now = Date.now()
+  const task = JSON.parse(await readFile(join(dir, 'task.json'), 'utf8'))
+  task.timestamps.created = new Date(now - 10_000).toISOString()
+  task.github_origin = 'https://github.com/example/repo.git'
+  task.pr = 42
+  task.spec = { path: join(config.root, 'plans', 'task.md'), revision: 'a'.repeat(40) }
+  task.step = 'review'
+  task.session = { step: 'review', model: 'opus', harness: 'claude', ended: false }
+  await writeFile(join(dir, 'task.json'), JSON.stringify(task))
+  await writeFile(join(dir, 'events.jsonl'), [
+    { type: 'session_start', session_id: 'build-1', phase: 'build', harness: 'codex', model: 'gpt-6.2-sol', at: new Date(now - 8_000).toISOString() },
+    { type: 'session_end', session_id: 'build-1', at: new Date(now - 4_000).toISOString() },
+    { type: 'session_start', session_id: 'review-1', phase: 'review', harness: 'claude', model: 'opus', at: new Date(now - 3_000).toISOString() },
+    { type: 'session_start', session_id: 'sre-1', phase: 'sre', harness: 'claude', model: 'sre-model', at: new Date(now - 2_000).toISOString() },
+  ].map(JSON.stringify).join('\n') + '\n')
+  await mkdir(join(dir, 'sre'))
+  await writeFile(join(dir, 'sre', 'worker-sre-1.json'), JSON.stringify({ type: 'result',
+    total_cost_usd: 0.42, usage: { input_tokens: 20, output_tokens: 30, cache_read_input_tokens: 500 },
+  }))
+  await writeFile(join(dir, 'sre', 'worker-stale.json'), JSON.stringify({ type: 'result', total_cost_usd: 99 }))
+  await mkdir(join(dir, 'results'))
+  await writeFile(join(dir, 'results', 'build-1.json'), JSON.stringify({ session_id: 'build-1',
+    usage: { input_tokens: 50, output_tokens: 50, cached_input_tokens: 10 },
+  }))
+  const app = await serveTest(t, config)
+  const detail = await app.request('/overseer/tasks/repo/task')
+  assert.deepEqual(detail.telemetry.sessions.map(({ phase, start, end, seconds, active }) => ({
+    phase, start, end, seconds: end !== null ? seconds : seconds >= 2, active,
+  })), [
+    { phase: 'build', start: 2, end: 6, seconds: 4, active: false },
+    { phase: 'review', start: 7, end: null, seconds: true, active: true },
+    { phase: 'sre', start: 8, end: null, seconds: true, active: true },
+  ])
+  assert.equal(detail.telemetry.model.name, 'opus')
+  assert.equal(detail.telemetry.model.harness, 'claude')
+  assert.ok(detail.telemetry.wallSeconds >= detail.telemetry.agentSeconds)
+  assert.deepEqual(detail.telemetry.usage, { tokens: 650, costUsd: 0.42 })
+  assert.equal(detail.telemetry.specUrl, `https://github.com/example/repo/blob/${'a'.repeat(40)}/plans/task.md`)
+  assert.equal(detail.telemetry.prUrl, 'https://github.com/example/repo/pull/42')
+
+  task.state = 'terminal'
+  task.spec.path = join(config.root, '..', 'plans', 'another.md')
+  task.timestamps.updated = new Date(now).toISOString()
+  await writeFile(join(dir, 'task.json'), JSON.stringify(task))
+  await appendFile(join(dir, 'events.jsonl'), JSON.stringify({
+    type: 'v2_state', to: 'terminal', at: new Date(now - 2_000).toISOString(),
+  }) + '\n')
+  const terminal = await app.request('/overseer/tasks/repo/task')
+  assert.equal(terminal.telemetry.wallSeconds, 8)
+  assert.equal(terminal.telemetry.agentSeconds, 4)
+  assert.equal(terminal.telemetry.model, null)
+  assert.equal(terminal.telemetry.specUrl, null)
 })

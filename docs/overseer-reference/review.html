@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispatch Overseer · Review layout</title>
+<style>
+:root{color-scheme:dark;color:#9deb9b;font:13px/1.4 ui-monospace,monospace;--green:#9deb9b;--muted:#adc8a9;--line:#355f3e;--screen:#07120a;--panel:#0a190f;--amber:#ffcc71}
+*{box-sizing:border-box}
+body{margin:0;background:#020704}
+main{max-width:728px;margin:auto;padding:13px;background:var(--screen);border:1px solid var(--line)}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;border-block:1px solid var(--line);padding:8px 0;margin-bottom:9px}
+h1{font-size:clamp(16px,4vw,24px);line-height:1.2;margin:0}
+header span{font-size:11px;color:var(--muted);white-space:nowrap}
+.workspace{display:grid;gap:7px;grid-template-columns:repeat(6,minmax(0,1fr));align-items:stretch}
+.card{min-width:0;background:var(--panel);border:1px solid var(--line);padding:8px}
+[data-part=request]{grid-area:request}
+[data-part=status]{grid-area:status}
+[data-part=phases]{grid-area:phases}
+[data-part=cost]{grid-area:cost}
+[data-part=time]{grid-area:time}
+[data-part=links]{grid-area:links}
+.review{grid-template-areas:"request request request request request request" "status status status status links links" "phases phases phases phases phases phases" "cost cost cost time time time"}
+.card:has(.phase-canvas),.card:has(.cost-canvas){display:grid;align-content:center}
+canvas{display:block;max-width:100%}
+.request-history summary{cursor:pointer;min-height:30px;padding:5px 0}
+.request-history summary:hover{color:#d7f6d6}
+.request-history p{color:var(--muted);margin:3px 0 2px 15px;font-size:11px}
+.icon-row{display:flex;justify-content:center;align-items:center;gap:5px;height:100%;min-height:39px}
+.icon-control{
+  position:relative;display:inline-grid;grid-auto-flow:column;align-items:center;justify-content:center;gap:4px;
+  height:40px;min-width:40px;padding:4px 6px;border:1px solid var(--line);background:var(--screen);
+  color:var(--green);cursor:pointer;text-decoration:none
+}
+.icon-control svg{display:block;width:21px;height:21px;flex:none}
+.icon-control img{width:16px;height:16px;image-rendering:pixelated}
+.service{color:var(--muted)}
+.service::after{content:'○';font-size:10px}
+.icon-control:hover,.metric:hover{background:#162c1b}
+.tip{
+  display:none;position:absolute;z-index:4;top:calc(100% + 4px);left:50%;transform:translateX(-50%);
+  width:max-content;max-width:36vw;padding:4px 7px;background:#08140d;border:1px solid var(--line);
+  color:#d5e9d1;font-size:11px;line-height:1.3;text-align:center;pointer-events:none
+}
+.icon-control:is(:focus-visible,[aria-expanded=true]) .tip,.metric:is(:focus-visible,[aria-expanded=true]) .tip{display:block}
+@media(hover:hover){.icon-control:hover .tip,.metric:hover .tip{display:block}}
+.icon-row > :first-child .tip{left:0;transform:none}
+.icon-row > :last-child .tip{left:auto;right:0;transform:none}
+.comparison{position:relative}
+.metric{
+  position:relative;display:grid;grid-template-columns:26px minmax(0,1fr) 64px;width:100%;height:44px;
+  align-items:center;padding:0 3px;gap:4px;border:1px solid transparent;background:transparent;text-align:right;cursor:pointer
+}
+.metric+.metric{border-top:1px solid var(--line)}
+.metric svg{width:20px;height:20px}
+.duration{grid-column:3;font-variant-numeric:tabular-nums}
+.time-canvas{position:absolute;inset:0 71px 0 31px;pointer-events:none}
+.phase-canvas,.cost-canvas{width:100%;min-width:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:510px){
+  main{padding:9px}
+  .review{grid-template-areas:"request request request request request request" "status status status status links links" "phases phases phases phases phases phases" "cost cost cost cost cost cost" "time time time time time time"}
+}
+</style>
+<main>
+  <header><h1>Recording mic and Open App</h1><span>✓ Merged</span></header>
+  <div class="workspace review">
+    <section class="card" data-part="request" aria-label="Operator requests">
+      <details class="request-history">
+        <summary>No pending request</summary>
+        <p>Two archived notices: “Product review ready.”</p>
+      </details>
+    </section>
+    <section class="card" data-part="status" aria-label="Workflow model and services">
+      <div class="icon-row">
+        <button class="icon-control" type="button" aria-expanded="false" aria-label="Workflow model: Claude Opus 5.5, recorded as opus">
+          <img src="data:image/png;base64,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" alt="" aria-hidden="true">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M12 5c-3-3-6-3-9-1v14c3-2 6-2 9 1 3-3 6-3 9-1V4c-3-2-6-2-9 1v14m-5-9h2m-2 3h2m8-6v6"/><ellipse cx="16" cy="13" rx="1" ry=".8"/></svg>
+          <span class="tip" aria-hidden="true">Claude Opus 5.5 · Workflow model</span>
+        </button>
+        <button class="icon-control service" type="button" aria-expanded="false" aria-label="SRE: no recorded activity">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M2 13h5l3-7 4 12 3-5h5"/></svg>
+          <span class="tip" aria-hidden="true">SRE · No recorded activity</span>
+        </button>
+        <button class="icon-control service" type="button" aria-expanded="false" aria-label="Overseer: no recorded inspection">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/></svg>
+          <span class="tip" aria-hidden="true">Overseer · No recorded inspection</span>
+        </button>
+      </div>
+    </section>
+    <section class="card" data-part="links" aria-label="Workflow links">
+      <div class="icon-row">
+        <a class="icon-control" href="https://github.com/pi0neerpat/scribular-tauri/blob/main/plans/2026-12-08-record-screen-mic-and-open-app-spec.md" target="_blank" rel="noopener noreferrer" aria-label="Open workflow spec on GitHub">
+      <span id="spec-icon" aria-hidden="true"></span>
+      <span class="tip" aria-hidden="true">Spec</span>
+    </a>
+    <a class="icon-control" href="https://github.com/pi0neerpat/scribular-tauri/pull/105" target="_blank" rel="noopener noreferrer" aria-label="Open GitHub pull request 105">
+      <!-- Lucide GitHub icon.
+ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+-->
+      <svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/>
+        <path d="M9 18c-4.51 2-5-2-7-2"/>
+      </svg>
+      <span class="tip" aria-hidden="true">GitHub PR #105</span>
+    </a>
+      </div>
+    </section>
+    <section class="card" data-part="phases" aria-label="Recorded workflow phases">
+      <div class="phase-canvas" aria-hidden="true"></div>
+      <ol class="sr phase-list" aria-label="Actual phase sessions in order"></ol>
+    </section>
+    <section class="card" data-part="cost" aria-label="Cumulative token cost" aria-describedby="cost-info">
+      <div class="cost-canvas" aria-hidden="true"></div>
+      <p class="sr" id="cost-info">18 CWF phase sessions, $10.426375 total in AgentsView cost estimates. The dashed $6.967770 reference is the mean cumulative cost across these 18 phase-end checkpoints.</p>
+      <ol class="sr cost-list" aria-label="Cumulative cost by phase"></ol>
+    </section>
+    <section class="card" data-part="time" aria-label="Elapsed and agent session time">
+      <div class="comparison">
+        <button class="metric" type="button" aria-expanded="false" aria-label="Wall clock: 2 hours, 30 minutes, 49 seconds from creation to terminal merged state">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span class="duration" aria-hidden="true">2:30:49</span><span class="tip" aria-hidden="true">Wall clock · Creation to terminal</span>
+        </button>
+        <button class="metric" type="button" aria-expanded="false" aria-label="Agent time: 1 hour, 13 minutes, 33 seconds across 18 phase sessions. Subagents not counted separately.">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="6" width="14" height="12" rx="2"/><path d="M12 3v3M3 9v6m18-6v6m-12-4h.01m6 0h.01m-5 4h4"/></svg>
+          <span class="duration" aria-hidden="true">1:13:33</span><span class="tip" aria-hidden="true">Agent time · 18 phase sessions</span>
+        </button>
+        <div class="time-canvas" aria-hidden="true"></div>
+      </div>
+    </section>
+  </div>
+</main>
+<script src="../../dashboard/node_modules/p5/lib/p5.min.js"></script>
+<script>
+// API: call mountCharts() after .phase-canvas, .cost-canvas and .time-canvas exist.
+// Requires p5 1.x loaded on window. Session dates are relative seconds from task creation.
+function mountCharts() {
+  const phaseHost = document.querySelector('.phase-canvas');
+  const costHost = document.querySelector('.cost-canvas');
+  const timeHost = document.querySelector('.time-canvas');
+  const spans = PHASE_SPANS;
+  const sessions = COST_POINTS;
+  const wallSeconds = 9049.212134;
+  const totalCost = sessions.reduce((sum, [, cost]) => sum + cost, 0);
+  const checkpoints = [];
+  sessions.reduce((sum, [phase, cost]) => { checkpoints.push([phase, sum + cost]); return sum + cost; }, 0);
+  const average = checkpoints.reduce((sum, [, cost]) => sum + cost, 0) / checkpoints.length;
+  const colors = {build:'#3ddc84', verify:'#e9edf2', design_audit:'#5edacf', review:'#ac8aff'};
+  const names = {build:'Build', verify:'Verify', design_audit:'Design audit', review:'Review'};
+  const phaseList = document.querySelector('.phase-list');
+  const costList = document.querySelector('.cost-list');
+  const duration = seconds => { const n = Math.round(seconds), h = Math.floor(n / 3600), m = Math.floor(n / 60) % 60, s = n % 60; return h ? `${h}h ${m}m` : m ? `${m}m ${s}s` : `${s}s`; };
+  if (phaseList) spans.forEach(([phase, start, end], i) => { const item = document.createElement('li'); item.textContent = `${names[phase] || phase}, ${duration(end - start)}${i === spans.length - 1 ? ', latest session' : ''}`; phaseList.append(item); });
+  if (costList) checkpoints.forEach(([phase, cost]) => { const item = document.createElement('li'); item.textContent = `${names[phase] || phase}, $${(cost / 1e6).toFixed(6)} cumulative`; costList.append(item); });
+
+  function resize(sketch, host, height) {
+    sketch.pixelDensity(1);
+    sketch.createCanvas(host.clientWidth, height).parent(host);
+    sketch.noLoop();
+    new ResizeObserver(() => {
+      if (sketch.width !== host.clientWidth) sketch.resizeCanvas(host.clientWidth, height);
+      sketch.redraw();
+    }).observe(host);
+  }
+
+  new p5(p => {
+    let hovered = -1;
+    const latest = spans.length - 1;
+    const x = seconds => 6 + (p.width - 12) * seconds / wallSeconds;
+    p.setup = () => {
+      resize(p, phaseHost, 47);
+      p.canvas.setAttribute('aria-hidden', 'true');
+      p.canvas.addEventListener('pointermove', event => {
+        if (event.pointerType === 'touch') return;
+        const rect = p.canvas.getBoundingClientRect();
+        const px = event.clientX - rect.left, py = event.clientY - rect.top;
+        hovered = spans.findIndex(([, start, end], i) => py >= (i === latest ? 6 : 9) && py <= (i === latest ? 20 : 17) && px >= x(start) && px <= Math.max(x(start) + 1, x(end)));
+        p.redraw();
+      });
+      p.canvas.addEventListener('pointerleave', () => { hovered = -1; p.redraw(); });
+    };
+    p.draw = () => {
+      p.clear();
+      p.stroke('#3b7347'); p.line(x(0), 13, x(wallSeconds), 13); p.noStroke();
+      spans.forEach(([phase, start, end], i) => {
+        p.fill(colors[phase]); p.rect(x(start), i === latest ? 6 : 9, Math.max(1, x(end) - x(start)), i === latest ? 14 : 8);
+      });
+      const [, start, end] = spans[latest], center = x((start + end) / 2);
+      p.fill('#9deb9b'); p.triangle(center, 22, center - 4, 28, center + 4, 28);
+      p.textFont('monospace'); p.textSize(11); p.textAlign(p.RIGHT); p.fill('#cbe7cc'); p.text('2:30:49', p.width - 6, 42);
+      if (hovered >= 0) { p.textAlign(p.LEFT); p.fill('#cbe7cc'); p.text(names[spans[hovered][0]], 6, 42); }
+    };
+  });
+
+  new p5(p => {
+    const height = 158;
+    const left = 39, right = () => p.width - 56, top = 14, bottom = 140;
+    const max = Math.ceil(totalCost / 2e6) * 2e6;
+    const x = index => left + (right() - left) * index / checkpoints.length;
+    const y = cost => bottom - (bottom - top) * cost / max;
+    p.setup = () => resize(p, costHost, height);
+    p.draw = () => {
+      p.clear(); p.textFont('monospace'); p.textSize(10); p.textAlign(p.RIGHT, p.CENTER);
+      for (const cost of [0, max / 2, max]) {
+        p.stroke('#24492e'); p.strokeWeight(1); p.line(left, y(cost), right(), y(cost));
+        p.noStroke(); p.fill('#a9c4a8'); p.text('$' + cost / 1e6, left - 6, y(cost));
+      }
+      p.stroke('#ffcc71'); p.drawingContext.setLineDash([4, 4]); p.line(left, y(average), right() + 9, y(average)); p.drawingContext.setLineDash([]);
+      let prior = 0;
+      checkpoints.forEach(([phase, cost], index) => { p.stroke(colors[phase]); p.strokeWeight(2.5); p.line(x(index), y(prior), x(index + 1), y(cost)); prior = cost; });
+      p.noStroke(); p.fill(colors[checkpoints.at(-1)[0]]); p.circle(right(), y(totalCost), 5);
+      p.fill('#c6e9c7'); p.text('$' + (totalCost / 1e6).toFixed(2), p.width - 2, y(totalCost));
+      p.fill('#ffcc71'); p.text('$' + (average / 1e6).toFixed(2), p.width - 2, y(average));
+    };
+  });
+
+  new p5(p => {
+    const height = 88, left = 1, right = () => p.width - 1, agentSeconds = 4413.125805;
+    const x = seconds => left + (right() - left) * seconds / wallSeconds;
+    p.setup = () => resize(p, timeHost, height);
+    p.draw = () => {
+      p.clear();
+      p.stroke('#3b7347'); p.line(left, 22, right(), 22); p.line(left, 66, right(), 66);
+      p.noStroke(); p.fill('#9deb9b'); p.rect(left, 18, right() - left, 8);
+      p.stroke('#3b7347'); p.line(left, 66, right(), 66);
+      p.noStroke(); p.fill('#cbe7cc'); p.rect(left, 62, (right() - left) * agentSeconds / wallSeconds, 8);
+    };
+  });
+}
+
+const PHASE_SPANS = [["build",1.093223,1831.36533],["verify",1831.938093,2173.894927],["design_audit",2174.411689,2242.9319],["review",2243.350354,2311.442724],["build",2311.461109,2497.707467],["verify",2497.807476,2991.542183],["design_audit",2991.992144,3064.320448],["review",3064.797633,3141.720613],["build",7680.302627,7812.613084],["verify",7812.684304,7879.208711],["build",7879.258017,8048.195818],["verify",8048.295394,8270.54934],["design_audit",8270.880157,8304.827583],["review",8304.886184,8338.721446],["build",8338.761275,8709.806743],["verify",8709.860937,8844.147421],["design_audit",8844.375645,8883.36481],["review",8883.673239,8956.594757]];
+const COST_POINTS = [["build",2820995],["verify",821830],["design_audit",452073],["review",277849],["build",388968],["verify",707174],["design_audit",494892],["review",250920],["build",735639],["verify",412152],["build",362472],["verify",779090],["design_audit",328323],["review",194225],["build",235293],["verify",583312],["design_audit",299801],["review",281367]];
+
+
+new p5(p => {
+  p.setup = () => {
+    p.pixelDensity(1);
+    p.createCanvas(28, 28).parent('spec-icon');
+    p.noLoop();
+  };
+  p.draw = () => {
+    p.clear();
+    p.noFill();
+    p.stroke('#9deb9b');
+    p.strokeWeight(1.7);
+    p.strokeJoin(p.ROUND);
+    p.beginShape();
+    for (const [x,y] of [[7,3], [16,3], [21,8], [21,25], [7,25]]) p.vertex(x,y);
+    p.endShape(p.CLOSE);
+    p.line(16,3,16,8);
+    p.line(16,8,21,8);
+    p.line(10,13,18,13);
+    p.line(10,17,18,17);
+    p.line(10,21,15,21);
+  };
+});
+
+
+
+const disclosures = document.querySelectorAll('.icon-control[aria-expanded], .metric');
+disclosures.forEach(button => {
+  button.addEventListener('click', () => {
+    const expanding = button.getAttribute('aria-expanded') === 'false';
+    disclosures.forEach(control => control.setAttribute('aria-expanded', expanding && control === button));
+  });
+  button.addEventListener('keydown', event => {
+    if (event.key === 'Escape') button.setAttribute('aria-expanded', 'false');
+  });
+});
+mountCharts();
+</script>
+</html>

@@ -1,4 +1,5 @@
 import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test as base } from '@playwright/test'
@@ -13,6 +14,26 @@ export const test = base.extend({
     const cleanup = []
     const paths = fixture({ after: (fn) => cleanup.push(fn) })
     const snapshot = join(paths.root, 'snapshot.json')
+    const inboxKey = 'dispatch-e2e-inbox-key'
+    let inboxItems = []
+    const writes = []
+    const inboxServer = createServer(async (req, res) => {
+      if (req.headers['x-cwf-key'] !== inboxKey) { res.writeHead(403).end('{}'); return }
+      res.setHeader('content-type', 'application/json')
+      if (req.url === '/api/items' && req.method === 'GET') { res.end(JSON.stringify({ items: inboxItems })); return }
+      if (req.method === 'POST' && ['/api/decide', '/api/feedback'].includes(req.url)) {
+        let body = ''
+        for await (const chunk of req) body += chunk
+        writes.push({ url: req.url, body: JSON.parse(body) })
+        res.end('{"result":"sent"}')
+        return
+      }
+      res.writeHead(404).end('{}')
+    })
+    inboxServer.listen(0, '127.0.0.1')
+    await once(inboxServer, 'listening')
+    paths.inboxPort = inboxServer.address().port
+    cleanup.push(() => new Promise((resolve) => inboxServer.close(resolve)))
     const overlay = join(paths.vibeOverlayDir, 'cwf')
     const local = join(paths.root, 'config.local.json')
     const base = join(paths.root, 'config.json')
@@ -46,7 +67,12 @@ export const test = base.extend({
     await initialize()
     const url = `http://127.0.0.1:${server.address().port}`
     try {
-      await use({ ...paths, url, setSnapshot: (tasks, cleared = []) => writeFileSync(snapshot, JSON.stringify({ tasks, cleared })) })
+      await use({ ...paths, url, setSnapshot: (tasks, cleared = []) => writeFileSync(snapshot, JSON.stringify({ tasks, cleared })),
+        setInbox: (items) => {
+          writeFileSync(join(paths.cwfStateRoot, 'workflows', 'inbox-key'), inboxKey)
+          inboxItems = items
+          return { writes }
+        } })
     } finally {
       for (const fn of cleanup.reverse()) await fn()
     }

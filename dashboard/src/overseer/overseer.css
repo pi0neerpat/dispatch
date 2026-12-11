@@ -89,8 +89,7 @@
   z-index: 3;
   display: grid;
   justify-items: stretch;
-  align-content: start;
-  padding: clamp(16px, 4vw, 40px);
+  padding: clamp(24px, 4vw, 40px) clamp(16px, 4vw, 40px);
   overflow: auto;
   background: #0b1311;
   opacity: var(--detail-opacity, 0);
@@ -100,14 +99,19 @@
 
 .overseer-detail[aria-hidden="true"] { pointer-events: none; }
 .overseer-cockpit {
-  --cockpit-surface: #14211c;
-  --cockpit-text: #edf3e9;
-  --cockpit-muted: #aabbb0;
+  --cockpit-surface: #101f18;
+  --cockpit-text: #d8f8df;
+  --cockpit-muted: #a8c5b0;
+  --cockpit-green: #89ee9b;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
   width: min(100%, 68rem);
   margin-inline: auto;
   padding-block: var(--space-6);
   color: var(--cockpit-text);
-  font-family: var(--font-sans);
+  font-family: var(--font-mono);
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .cockpit-header, .cockpit-title, .cockpit-buttons {
@@ -119,7 +123,7 @@
 .cockpit-header { justify-content: space-between; }
 .cockpit-title { flex-wrap: nowrap; min-width: 0; }
 .cockpit-title h2 { font-size: clamp(1.25rem, 2.7vw, 2rem); line-height: 1.15; }
-.cockpit-title p, .cockpit-history p, .cockpit-history time, .cockpit-state span { color: var(--cockpit-muted); }
+.cockpit-title p, .cockpit-history p, .cockpit-history time { color: var(--cockpit-muted); }
 .cockpit-title p { margin-top: var(--space-1); }
 .overseer-status-mark {
   display: grid;
@@ -131,32 +135,81 @@
   color: var(--task-ink);
   font: 1.3rem var(--font-mono);
 }
-.cockpit-state {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
-  margin-block: var(--space-5) var(--space-3);
+.overseer-status-mark canvas, .cockpit-small-mark canvas, .cockpit-time-track canvas { display: block; }
+.overseer-task-timeline canvas, .cockpit-time-track canvas { max-width: 100%; }
+.cockpit-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
 }
-.cockpit-state dt, .cockpit-history time { font-size: .75rem; color: var(--cockpit-muted); }
-.cockpit-state dd { margin: 0; }
+.cockpit-instruments { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.cockpit-panel, .cockpit-history {
+  min-width: 0;
+  border: 1px solid #30563d;
+  background: var(--cockpit-surface);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+}
+.cockpit-signals, .cockpit-links, .cockpit-cost { display: flex; align-items: center; gap: var(--space-3); }
+.cockpit-links { justify-content: end; }
+.cockpit-links a, .cockpit-signal summary {
+  color: var(--cockpit-green);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 36px;
+  min-height: 36px;
+}
+.cockpit-signal summary::-webkit-details-marker { display: none; }
+.cockpit-signal { position: relative; }
+.cockpit-signal[data-active="false"] summary { color: var(--cockpit-muted); }
+.cockpit-signal[data-active="true"] summary { background: #274e31; border-radius: var(--radius-sm); }
+.cockpit-signal img { width: 18px; height: 18px; object-fit: contain; }
+.cockpit-signal > span {
+  position: absolute;
+  z-index: 1;
+  width: max-content;
+  max-width: 12rem;
+  padding: var(--space-2);
+  background: var(--cockpit-surface);
+  border: 1px solid #30563d;
+  font-size: .75rem;
+}
+.cockpit-links a:hover, .cockpit-signal summary:hover { background: #203d2a; }
+.cockpit-cost { color: var(--cockpit-muted); font-size: .8rem; }
+.cockpit-cost svg { flex: none; }
+.cockpit-times { display: grid; gap: var(--space-2); margin: 0; }
+.cockpit-time-row, .cockpit-time-row dd { display: flex; align-items: center; gap: var(--space-2); }
+.cockpit-time-row dt { color: var(--cockpit-green); display: flex; }
+.cockpit-time-row dd { flex: 1; justify-content: end; margin: 0; font-variant-numeric: tabular-nums; }
+.cockpit-time-track { flex: 1; min-width: 0; height: 4px; color: var(--cockpit-green); }
+.cockpit-time-row + .cockpit-time-row .cockpit-time-track { color: #62ba97; }
+.cockpit-history time { font-size: .75rem; }
+
 .overseer-phases {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  margin: 0 0 var(--space-5);
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 .overseer-phases li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
   padding: var(--space-1) var(--space-3);
-  border-block-end: 2px solid var(--task-ink, var(--overseer-line));
   color: var(--task-ink, var(--cockpit-muted));
   font: .8rem var(--font-mono);
 }
 .overseer-phases li[aria-current] { background: var(--cockpit-surface); font-weight: 600; }
 .cockpit-needs, .cockpit-prompt, .cockpit-actions {
   padding: var(--space-3) var(--space-4);
-  margin-block: var(--space-3);
   background: var(--cockpit-surface);
   border-radius: var(--radius-sm);
 }
@@ -167,10 +220,10 @@
 .cockpit-columns {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-5);
-  margin-top: var(--space-5);
+  align-items: start;
+  gap: var(--space-3);
 }
-.cockpit-history h3 { margin-bottom: var(--space-2); }
+.cockpit-history summary { cursor: pointer; padding-block: var(--space-2); }
 .cockpit-history ol {
   list-style: none;
   margin: 0;
@@ -187,6 +240,13 @@
 .cockpit-history li > div { display: flex; flex-wrap: wrap; column-gap: var(--space-2); justify-content: space-between; }
 .cockpit-history p { white-space: pre-wrap; }
 
+.cockpit-response { display: grid; gap: var(--space-2); margin-block-start: auto; }
+.cockpit-small-mark { display: inline-flex; align-items: center; }
+
+@media (max-width: 540px) {
+  .cockpit-instruments { grid-template-columns: 1fr; }
+  .cockpit-links { justify-content: start; }
+}
 @media (max-width: 740px) {
   .cockpit-columns { grid-template-columns: 1fr; }
 }

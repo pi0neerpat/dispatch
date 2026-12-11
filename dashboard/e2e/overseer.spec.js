@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, test } from './fixture.js'
 
 const { tasks } = JSON.parse(readFileSync(new URL('../server/fixtures/overseer-snapshot.json', import.meta.url), 'utf8'))
@@ -10,18 +11,31 @@ test.use({ launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-s
 test('Overseer opens a workflow from the WebGL orb and restores focus on Escape', async ({ page, dispatch }) => {
   dispatch.setSnapshot(tasks)
   const errors = []
-  const sent = []
-  await page.route('**/api/overseer/tasks/**', async (route) => route.fulfill({ json: {
-    events: [{ type: 'session_start', at: new Date().toISOString(), summary: 'Verification started' }],
-    sreHistory: [{ type: 'sre', at: new Date().toISOString(), summary: 'SRE passed' }],
-    overseerHistory: [{ type: 'Overseer run', at: new Date().toISOString(), summary: 'Overseer reviewed task' }],
-    actions: ['reply'],
-    prompt: { question: 'What should cwf do?', options: ['Inspect checks'], since: '2026-12-10T11:00:00Z' },
-  } }))
-  await page.route('**/api/overseer/tasks/**/actions', async (route) => {
-    sent.push(route.request().postDataJSON())
-    await route.fulfill({ json: { result: 'decided' } })
-  })
+  const { repo_key, task_id } = tasks.find(({ name }) => name === 'Main window shell')
+  const dir = join(dispatch.cwfStateRoot, 'workflows', repo_key, task_id)
+  const now = Date.now()
+  const at = (seconds) => new Date(now + seconds * 1000).toISOString()
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'task.json'), JSON.stringify({
+    engine: 'v2', task_id, repo_key, state: 'paused', step: 'verify', pause_reason: 'needs_human',
+    worktree: dispatch.root, timestamps: { created: at(-100) },
+    github_origin: 'https://github.com/example/repo', spec: { path: join(dispatch.root, 'plans', 'task.md'), revision: 'a'.repeat(40) },
+  }))
+  writeFileSync(join(dir, 'events.jsonl'), [
+    { type: 'session_start', at: at(-81), phase: 'verify', session_id: 'verify-1', summary: 'Verification started' },
+    { type: 'session_end', at: at(-21), phase: 'verify', session_id: 'verify-1' },
+    { type: 'sre_outcome', at: at(-20), status: 'fixed', summary: 'SRE passed' },
+  ].map(JSON.stringify).join('\n') + '\n')
+  const incidentDir = join(dispatch.cwfStateRoot, 'overseer')
+  mkdirSync(incidentDir)
+  writeFileSync(join(incidentDir, 'runs.jsonl'), JSON.stringify({
+    task_dir: dir, started_at: at(-10), outcome: 'Overseer reviewed task',
+  }) + '\n')
+  const since = at(-5)
+  const { writes } = dispatch.setInbox([{
+    id: 'workflow:blocked', task_id, repo_key, lane: 'decide', since,
+    question: 'What should cwf do?', options: ['Inspect checks', 'Retry checks'],
+  }])
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(dispatch.url)
   await page.getByRole('link', { name: 'Overseer' }).click()
@@ -34,24 +48,57 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   await card.click({ force: true }) // The card moves with the orb.
   const detail = page.getByRole('region', { name: 'Workflow detail' })
   await expect(detail).toBeVisible()
-  await expect(detail.locator('[aria-current="step"]')).toHaveAttribute('aria-label', 'Verify')
+  await expect(detail.locator('.overseer-task-timeline canvas')).toBeVisible()
+  await expect(detail.getByRole('list', { name: 'Actual phase sessions in order' })).toContainText('verify')
   await expect(detail.getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', /\/pull\/85$/)
+  await expect(detail.getByRole('link', { name: 'Open spec' })).toHaveAttribute('href', /\/plans\/task\.md$/)
+  await expect(detail.locator('.overseer-status-mark canvas')).toBeVisible()
   await expect(detail.getByRole('heading', { name: 'Main window shell' })).toBeVisible()
-  await expect(detail).toContainText('Verification started')
-  await expect(detail).toContainText('SRE passed')
-  await expect(detail).toContainText('Overseer reviewed task')
+  const history = detail.locator('.cockpit-columns')
+  const response = detail.getByRole('region', { name: 'Operator response' })
+  const choice = response.getByRole('button', { name: 'Inspect checks' })
+  const input = response.getByRole('textbox', { name: 'Message' })
+  await expect(choice).toBeVisible()
+  await expect(response.getByRole('button', { name: 'Retry checks' })).toBeVisible()
+  await expect(detail.locator('.overseer-cockpit > :last-child')).toHaveAttribute('aria-label', 'Operator response')
+  await expect.poll(async () => Math.floor((await response.boundingBox()).y - (await history.boundingBox()).y)).toBeGreaterThan(0)
+  await expect.poll(async () => Math.floor((await input.boundingBox()).y - (await choice.boundingBox()).y)).toBeGreaterThan(0)
+  const recent = history.locator('details').filter({ hasText: 'Recent events' })
+  await recent.locator('summary').click()
+  await expect(recent.getByText('Verification started')).toBeVisible()
+  appendFileSync(join(dir, 'events.jsonl'), JSON.stringify({ type: 'session_note', at: at(0), summary: 'Verification updated' }) + '\n')
+  await expect(recent.getByText('Verification updated')).toBeVisible()
+  await recent.locator('summary').click()
+  const sre = history.locator('details').filter({ hasText: 'SRE history' })
+  await sre.locator('summary').click()
+  await expect(sre.getByText(/SRE passed/)).toBeVisible()
+  await sre.locator('summary').click()
+  const overseer = history.locator('details').filter({ hasText: 'Overseer history' })
+  await overseer.locator('summary').click()
+  await expect(overseer.getByText('Overseer reviewed task')).toBeVisible()
+  await overseer.locator('summary').click()
   await expect(detail).toHaveCSS('opacity', '1')
   const focused = orb.locator('.overseer-card[data-focused]')
-  const canvas = await orb.locator('canvas').boundingBox()
+  const canvas = await orb.locator('.overseer-canvas canvas').boundingBox()
   const expandedSize = Math.max(canvas.width, canvas.height) + 4
   await expect(focused).toHaveCSS('width', `${expandedSize}px`)
   await expect(focused).toHaveCSS('height', `${expandedSize}px`)
   await expect(focused.locator('span')).toHaveCSS('opacity', '0')
-  expect(sent).toEqual([])
+  expect(writes).toEqual([])
+  const desktopViewport = page.viewportSize()
+  await page.setViewportSize({ width: 360, height: 700 })
+  await input.scrollIntoViewIfNeeded()
+  await expect(input).toBeInViewport()
+  expect(await detail.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
   page.once('dialog', (dialog) => dialog.accept())
-  await detail.getByRole('button', { name: 'Inspect checks' }).click()
+  await choice.click()
   await expect(detail.getByRole('status')).toHaveText('Sent to cwf.')
-  expect(sent).toEqual([{ action: 'reply', choice: 'Inspect checks', since: '2026-12-10T11:00:00Z' }])
+  expect(writes).toEqual([{ url: '/api/decide', body: { item_id: 'workflow:blocked', choice: 'Inspect checks' } }])
+  writeFileSync(join(dir, 'task.json'), JSON.stringify({ engine: 'v2', repo_key, task_id, state: 'active', step: 'verify' }))
+  await expect(response.getByRole('img', { name: 'No pending request' }).locator('canvas')).toBeVisible()
+  await expect(detail.getByRole('img', { name: 'Verifying' })).toBeVisible()
+  await expect(response.getByText('No pending request')).toHaveCount(0)
+  await page.setViewportSize(desktopViewport)
   await page.keyboard.press('Escape')
   await expect(detail).toHaveCount(0)
   await expect(card).toBeFocused()

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incoming request</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px ui-monospace,monospace}
+main{max-width:555px;margin:auto;padding:18px;background:#08140d;color:#9deb9b;border:1px solid #3b7347;border-radius:8px}
+footer{display:flex;gap:8px;align-items:center}
+button,textarea{font:inherit;color:inherit;background:#0c1b11;border:1px solid #3b7347;border-radius:3px}
+button{cursor:pointer;min-height:44px}
+button:hover{border-color:#9deb9b}
+button:focus-visible,textarea:focus-visible{outline:2px solid #ffcc71;outline-offset:2px}
+button[aria-pressed=true]{background:#9deb9b;color:#08140d}
+button:disabled{opacity:.45;cursor:default}
+.icon{width:49px;display:grid;place-items:center}
+.question{display:flex;align-items:center;gap:12px;font-size:17px;line-height:1.35;margin:0 0 14px}
+.sender{width:44px;display:grid;place-items:center;flex:none;color:#ffcc71}
+.routes{position:relative;padding-left:43px}
+.trace{position:absolute;left:0;top:0;width:43px}
+.choices{display:grid;gap:6px}
+.choice{text-align:left;padding:8px 12px;display:flex;align-items:center;gap:10px}
+.mark{display:inline-block;border:1px solid currentColor;width:10px;height:10px;flex:none}
+.choice[aria-pressed=true] .mark{background:currentColor}
+footer{margin-top:15px;padding-left:43px}
+.commit{margin-left:auto;border-color:#9deb9b}
+textarea{display:block;width:100%;min-height:52px;margin-top:10px;padding:8px;resize:vertical}
+textarea[hidden]{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+<main aria-label="Simulated incoming request">
+<p class="question"><button type="button" class="sender"></button><span id="prompt"></span></p>
+<div class="routes">
+<div class="trace" aria-hidden="true"></div>
+<div class="choices" role="group" aria-labelledby="prompt"></div>
+<textarea hidden aria-label="Custom response" maxlength="2000"></textarea>
+</div>
+<footer>
+<button type="button" class="icon custom" aria-label="Open custom response" aria-expanded="false"></button>
+<button type="button" class="icon commit" aria-label="Confirm response" disabled></button>
+</footer>
+<span class="sr" role="status"></span>
+</main>
+<script src="../../dashboard/node_modules/p5/lib/p5.min.js"></script>
+<script>
+const requests = [
+  { question: 'Retry the timed-out browser check?', choices: ['Retry once', 'Inspect logs', 'Keep paused'], exclusive: [[0, 2]] },
+  { question: 'What should review cover?', choices: ['Review the whole change', 'Focus on keyboard access', 'Defer review'], exclusive: [[0, 2], [1, 2]] }
+];
+const find = selector => document.querySelector(selector);
+const list = find('.choices');
+const input = find('textarea');
+const custom = find('.custom');
+const commit = find('.commit');
+const prompt = find('#prompt');
+const sender = find('.sender');
+const status = find('[role=status]');
+const glyph = path => '<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">' + path + '</svg>';
+const senderGlyphs = [
+  glyph('<path d="M2 13h5l3-7 4 12 3-5h5"/>'),
+  glyph('<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>')
+];
+custom.innerHTML = glyph('<path d="m5 16-1 4 4-1L20 7l-3-3Z M15 6l3 3"/>');
+const arrow = glyph('<path d="M4 12h15m-6-6 6 6-6 6"/>');
+const check = glyph('<path d="m5 12 5 5 9-10"/>');
+let active = 0;
+const drafts = requests.map(() => ({ picks: new Set(), text: '', writing: false, sent: false }));
+const draft = () => drafts[active];
+let redraw = () => {};
+const update = () => {
+  const { picks, writing, sent, text } = draft();
+  [...list.children].forEach((button, index) => {
+    button.setAttribute('aria-pressed', !writing && picks.has(index));
+    button.disabled = sent;
+  });
+  input.hidden = !writing;
+  input.disabled = sent;
+  custom.disabled = sent;
+  custom.setAttribute('aria-expanded', writing);
+  custom.setAttribute('aria-label', writing ? 'Close custom response' : 'Open custom response');
+  commit.disabled = sent || (writing ? !text.trim() : !picks.size);
+  commit.innerHTML = sent ? check : arrow;
+  redraw();
+};
+function showRequest(index) {
+  active = index;
+  const request = requests[index];
+  const state = draft();
+  sender.innerHTML = senderGlyphs[index];
+  sender.setAttribute("aria-label", index === 0 ? "SRE request. Switch to Overseer" : "Overseer request. Switch to SRE");
+  prompt.textContent = request.question;
+  list.replaceChildren(...request.choices.map((label, i) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'choice';
+    button.innerHTML = '<span class="mark" aria-hidden="true"></span>';
+    button.append(label);
+    button.onclick = () => {
+      if (state.picks.delete(i)) { update(); return; }
+      for (const pair of request.exclusive) {
+        if (pair.includes(i)) pair.forEach(other => state.picks.delete(other));
+      }
+      state.picks.add(i);
+      state.writing = false;
+      update();
+    };
+    return button;
+  }));
+  input.value = state.text;
+  status.textContent = state.sent ? 'Response confirmed' : '';
+  update();
+}
+custom.onclick = () => {
+  draft().writing = !draft().writing;
+  update();
+  if (draft().writing) input.focus();
+};
+input.oninput = () => { draft().text = input.value; update(); };
+commit.onclick = () => {
+  draft().sent = true;
+  status.textContent = 'Response confirmed';
+  update();
+  sender.focus();
+};
+sender.onclick = () => showRequest(1 - active);
+showRequest(0);
+new p5(p => {
+  p.setup = () => {
+    p.pixelDensity(1);
+    p.createCanvas(43, 145).parent(find('.trace'));
+    p.noLoop();
+    redraw = () => p.redraw();
+    new ResizeObserver(redraw).observe(list);
+  };
+  p.draw = () => {
+    const bounds = list.getBoundingClientRect();
+    const height = Math.ceil(bounds.height);
+    if (p.height !== height) p.resizeCanvas(43, height, true);
+    p.clear();
+    const rows = [...list.children].map(button => {
+      const box = button.getBoundingClientRect();
+      return box.top - bounds.top + box.height / 2;
+    });
+    p.stroke('#3b7347');
+    p.line(10, 0, 10, rows.at(-1));
+    rows.forEach((y, index) => {
+      const selected = !draft().writing && draft().picks.has(index);
+      p.stroke(selected ? '#9deb9b' : '#3b7347');
+      p.strokeWeight(selected ? 2 : 1);
+      p.line(10, y, 36, y);
+      p.fill(selected ? '#9deb9b' : '#08140d');
+      p.square(33, y - 3, 6);
+      p.strokeWeight(1);
+    });
+  };
+});
+</script>

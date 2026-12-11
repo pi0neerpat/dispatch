@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overseer timelines</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px ui-monospace,monospace}
+main{max-width:640px;margin:auto;padding:3px 16px;background:#08140d;color:#9deb9b;border:1px solid #3b7347;border-radius:8px}
+section{padding:14px 0}
+section+section{border-top:1px solid #3b7347}
+.trace{margin:4px 0 2px}
+canvas{display:block}
+.phase-list{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+<main aria-label="Recorded cwf phase sessions"></main>
+<script src="../../dashboard/node_modules/p5/lib/p5.min.js"></script>
+<script>
+const examples = [["Review package format", [["build", 0.0, 296.412], ["verify", 296.635, 455.223], ["review", 638.059, 758.135], ["cleanup", 965.559, 1038.344]]], ["Verify model routing", [["build", 0.0, 207.168], ["sre", 309.537, 512.038], ["build", 549.262, 1111.934], ["sre", 1150.823, 1412.648], ["build", 1458.861, 1828.524], ["verify", 1828.613, 2368.81], ["sre", 2405.953, 2650.878], ["verify", 2735.786, 3363.393], ["review", 3363.459, 3407.798], ["review", 6401.066, 6502.602]]], ["UI polish · W7b", [["build", 0.0, 56623.78], ["verify", 57496.496, 58953.958], ["verify", 58954.259, 59250.98], ["review", 59405.223, 59483.138], ["build", 61294.961, 61373.344], ["verify", 61380.924, 62223.85], ["review", 62248.191, 62380.289], ["cleanup", 79648.337, 79827.666]]]];
+const styles = {
+  build: ['Build', '#3ddc84'], verify: ['Verify', '#e9edf2'],
+  review: ['Review', '#8f6bff'], cleanup: ['Cleanup', '#7a8188'],
+  sre: ['SRE', '#ff9f0a']
+};
+function duration(seconds) {
+  const rounded = Math.round(seconds);
+  const h = Math.floor(rounded / 3600), m = Math.floor(rounded / 60) % 60, s = rounded % 60;
+  return h ? h + 'h ' + m + 'm' : m ? m + 'm ' + s + 's' : s + 's';
+}
+for (const [title, spans] of examples) {
+  const row = document.createElement('section');
+  row.setAttribute('aria-label', title + ' timeline');
+  row.innerHTML = '<div class="trace"></div><ol class="phase-list" aria-label="Phase sessions in time order"></ol>';
+  const host = row.querySelector('.trace');
+  const list = row.querySelector('.phase-list');
+  const latest = spans.length - 1;
+  const total = spans[latest][2];
+  spans.forEach(([phase, start, end], index) => {
+    const item = document.createElement('li');
+    item.textContent = styles[phase][0] + ', ' + duration(end - start) + (index === latest ? ', latest session' : '');
+    list.append(item);
+  });
+  document.querySelector('main').append(row);
+
+  new p5(p => {
+    const inset = 6;
+    let hovered = -1;
+    const x = seconds => inset + (p.width - 2 * inset) * seconds / total;
+    const height = index => index === latest ? 14 : 8;
+    const top = index => index === latest ? 6 : 9;
+    function hover(index) {
+      if (hovered === index) return;
+      hovered = index;
+      p.redraw();
+    }
+    p.setup = () => {
+      p.pixelDensity(1);
+      const canvas = p.createCanvas(host.clientWidth, 47).parent(host).attribute('aria-hidden', 'true');
+      p.noLoop();
+      new ResizeObserver(() => {
+        if (p.width !== host.clientWidth) p.resizeCanvas(host.clientWidth, 47);
+      }).observe(host);
+      canvas.elt.addEventListener('pointermove', event => {
+        if (event.pointerType === 'touch') return;
+        const { offsetX, offsetY } = event;
+        hover(spans.findIndex(([, start, end], index) =>
+          offsetY >= top(index) && offsetY <= top(index) + height(index) &&
+          offsetX >= x(start) && offsetX <= Math.max(x(start) + 1, x(end))));
+      });
+      canvas.elt.addEventListener('pointerleave', () => hover(-1));
+    };
+    p.draw = () => {
+      p.clear();
+      p.stroke('#3b7347');
+      p.line(x(0), 13, x(total), 13);
+      p.noStroke();
+      spans.forEach(([phase, start, end], index) => {
+        p.fill(styles[phase][1]);
+        p.rect(x(start), top(index), Math.max(1, x(end) - x(start)), height(index));
+      });
+      const [, start, end] = spans[latest];
+      const center = x((start + end) / 2);
+      p.fill('#9deb9b');
+      p.triangle(center, 22, center - 4, 28, center + 4, 28);
+      p.textFont('monospace');
+      p.textSize(11);
+      p.textAlign(p.RIGHT);
+      p.text(duration(total), x(total), 42);
+      if (hovered !== -1) {
+        p.textAlign(p.LEFT);
+        p.text(styles[spans[hovered][0]][0], inset, 42);
+      }
+    };
+  });
+}
+</script>

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Overseer status symbols</title>
+  <script src="../../dashboard/node_modules/p5/lib/p5.min.js"></script>
+  <style>
+    :root { color-scheme: dark; font: 15px/1.5 system-ui, sans-serif; }
+    body { margin: 0; color: #eff6f1; }
+    main { max-width: 48rem; margin: auto; }
+    h1 { font-size: 1.4rem; margin: 0 0 .65rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: .15rem .5rem; }
+    thead th { font-weight: 500; color: #b9c6bd; }
+    tbody th { font-weight: 500; }
+    tbody tr { border-top: 1px solid #526059; }
+    td { width: 5.75rem; }
+    canvas { display: block; }
+    .glyph { min-height: 30px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Overseer status symbols</h1>
+    <table aria-label="Task status symbols and alternate stroke weight">
+      <thead><tr><th scope="col">State</th><th scope="col">In use</th><th scope="col">Light stroke</th></tr></thead>
+      <tbody id="symbols"></tbody>
+    </table>
+  </main>
+  <script>
+    // Keep the renderer in sync with dashboard/src/overseer/statusGlyph.js for file:// use.
+    const statusColors = {
+      'Queued': '#a0ada5',
+      'Building': '#8fd4a4',
+      'Verifying': '#eff6f1',
+      'Reviewing': '#c99df4',
+      'Design audit': '#80d9d7',
+      'Review fix': '#f6bd6d',
+      'Blocked': '#f6bd6d',
+      'Needs attention': '#ff9784',
+      'Awaiting approval': '#f6bd6d',
+      'SRE active': '#f6bd6d',
+      'Inspecting': '#80d9d7',
+      'Cleaning up': '#a0ada5',
+      'Complete': '#8fd4a4',
+      'Failed': '#ff9784',
+      'Cancelled': '#a0ada5',
+      'No pending request': '#a0ada5',
+    }
+
+    function drawStatus(p, state, x, y, size = 20, outline = false) {
+      p.push()
+      p.translate(x, y)
+      p.scale(size / 20)
+      const color = statusColors[state] ?? statusColors.Queued
+      p.stroke(color)
+      p.strokeWeight(outline ? 1.25 : 2)
+      p.noFill()
+      p.rectMode(p.CENTER)
+
+      switch (state) {
+        case 'Building':
+          if (!outline) p.fill(color)
+          p.circle(0, 0, 8)
+          break
+        case 'Verifying':
+          p.rect(0, 0, 12, 12, outline ? 0 : 2)
+          break
+        case 'Reviewing':
+          p.quad(0, -8, 8, 0, 0, 8, -8, 0)
+          if (outline) p.point(0, 0)
+          break
+        case 'Design audit':
+        case 'Inspecting':
+          p.arc(0, 4, 19, 17, p.PI + .42, p.TWO_PI - .42)
+          p.arc(0, -4, 19, 17, .42, p.PI - .42)
+          p.circle(0, 0, state === 'Design audit' ? 5 : 2)
+          break
+        case 'Review fix':
+        case 'Needs attention':
+        case 'Failed':
+          p.triangle(0, -9, 9, 8, -9, 8)
+          if (state === 'Review fix') p.line(-3, 3, 3, 3)
+          if (state === 'Failed') {
+            p.line(0, -2, 0, 2)
+            p.point(0, 5)
+          }
+          break
+        case 'Blocked':
+          p.circle(0, 0, 15)
+          p.line(-4, 0, 4, 0)
+          break
+        case 'Awaiting approval':
+          p.arc(0, 0, 15, 15, .4, p.TWO_PI - .4)
+          p.line(0, 0, 5, 0)
+          p.line(0, 0, 0, -4)
+          break
+        case 'SRE active':
+          p.line(-7, 0, 7, 0)
+          p.line(0, -7, 0, 7)
+          break
+        case 'Cleaning up':
+          p.line(-6, -5, 6, -5)
+          p.line(-4, 0, 4, 0)
+          p.line(-2, 5, 2, 5)
+          break
+        case 'Complete':
+          p.line(-6, 0, -2, 4)
+          p.line(-2, 4, 7, -5)
+          break
+        case 'Cancelled':
+          p.line(-5, -5, 5, 5)
+          p.line(5, -5, -5, 5)
+          break
+        case 'No pending request':
+          p.rect(0, 4, 17, 7, 1)
+          p.line(-8, 1, -5, -5)
+          p.line(8, 1, 5, -5)
+          p.line(-5, -5, 5, -5)
+          break
+        default:
+          p.circle(0, 0, 12)
+      }
+      p.pop()
+    }
+
+    const tbody = document.getElementById('symbols')
+    for (const state of Object.keys(statusColors)) {
+      const row = tbody.insertRow()
+      const label = document.createElement('th')
+      label.scope = 'row'
+      label.textContent = state
+      row.append(label)
+      for (const outline of [false, true]) {
+        const cell = row.insertCell()
+        cell.className = 'glyph'
+        cell.setAttribute('aria-hidden', 'true')
+        new p5((p) => {
+          p.setup = () => {
+            p.createCanvas(32, 30)
+            p.noLoop()
+          }
+          p.draw = () => drawStatus(p, state, 16, 15, 20, outline)
+        }, cell)
+      }
+    }
+  </script>
+</body>
+</html>
