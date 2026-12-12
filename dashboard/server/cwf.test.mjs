@@ -1,10 +1,37 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { serveTest, fixture, fake } from './test-fixture.mjs'
+
+test('default snapshot reads share one collector and cwf snapshot retains cleared', async (t) => {
+  const config = fixture(t)
+  const count = join(config.root, 'runs')
+  const collector = join(config.vibeOverlayDir, 'cwf', 'cfw_collect.py')
+  mkdirSync(join(config.vibeOverlayDir, 'cwf'), { recursive: true })
+  writeFileSync(collector, '# fake collector entrypoint\n')
+  config.pythonBin = config.cwfBin
+  fake(config.pythonBin, `
+    const calls = fs.existsSync(${JSON.stringify(count)}) ? fs.readFileSync(${JSON.stringify(count)}, 'utf8').trim().split('\\n').length + 1 : 1
+    fs.appendFileSync(${JSON.stringify(count)}, 'run\\n')
+    if (calls === 1) process.exit(1)
+    setTimeout(() => console.log(JSON.stringify({ tasks: [], cleared: [{ task_id: 'done' }] })), 40)
+  `)
+  const { request } = await serveTest(t, config)
+  await request('/overseer/snapshot', 'GET', undefined, 503)
+  const [overseer, cwf] = await Promise.all([
+    request('/overseer/snapshot'), request('/cwf/snapshot'),
+  ])
+  assert.deepEqual(overseer, { tasks: [], agentActive: false, inspecting: [] })
+  assert.deepEqual(cwf, { tasks: [], cleared: [{ task_id: 'done' }] })
+  assert.deepEqual(await request('/cwf/snapshot'), cwf)
+  assert.equal(readFileSync(count, 'utf8').trim().split('\n').length, 2)
+  await new Promise((resolve) => setTimeout(resolve, 1050))
+  assert.deepEqual(await request('/cwf/snapshot'), cwf)
+  assert.equal(readFileSync(count, 'utf8').trim().split('\n').length, 3)
+})
 import { isTaskDone, taskStatusLabel } from '../src/lib/cwfSnapshot.js'
 import { parseStepins, readTaskDetail } from './observability.js'
-import { fake, fixture, serveTest } from './test-fixture.mjs'
 
 test('AS7: defaults, health, and repo profiles pass through from cwf CLI; invalid output returns null', async (t) => {
   const config = fixture(t)

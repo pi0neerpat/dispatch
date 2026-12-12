@@ -17,7 +17,8 @@ export function router(config, readSnapshot, { timeout, transcribe = transcribeA
       try { snapshot = await readSnapshot() }
       catch { return res.status(503).json({ error: 'cwf snapshot unavailable' }) }
       if (!Array.isArray(snapshot?.tasks)) return res.status(503).json({ error: 'cwf snapshot unavailable' })
-      res.json({ ...snapshot, agentActive: !!active, inspecting: [...(active?.inspecting ?? [])] })
+      const { cleared, ...visible } = snapshot
+      res.json({ ...visible, agentActive: !!active, inspecting: [...(active?.inspecting ?? [])] })
     }))
     .post('/overseer/chat', route(async (req, res) => {
       const { message, tab = '', agent = 'claude' } = req.body ?? {}

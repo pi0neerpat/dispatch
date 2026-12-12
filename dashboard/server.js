@@ -17,7 +17,20 @@ import { router as widgetRoutes } from './server/widgets.js'
 export function createApp(config, options = {}) {
   const app = express()
   const drafts = store(config.stagingDir, options.now)
-  const readSnapshot = options.readSnapshot ?? (() => snapshot(config))
+  let snapshotResult
+  let snapshotExpiresAt = 0
+  let snapshotInFlight
+  const readSnapshot = options.readSnapshot ?? (() => {
+    if (snapshotResult && Date.now() < snapshotExpiresAt) return Promise.resolve(snapshotResult)
+    if (!snapshotInFlight) {
+      snapshotInFlight = snapshot(config).then((result) => {
+        snapshotResult = result
+        snapshotExpiresAt = Date.now() + 1000
+        return result
+      }).finally(() => { snapshotInFlight = undefined })
+    }
+    return snapshotInFlight
+  })
   const { dispatch, recover } = dispatcher(config, drafts, readSnapshot, options.now)
   const schedule = scheduler(drafts, dispatch, options.now)
   const dist = resolve(options.dist ?? fileURLToPath(new URL('./dist/', import.meta.url)))

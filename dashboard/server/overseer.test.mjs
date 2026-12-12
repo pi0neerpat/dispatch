@@ -28,7 +28,7 @@ test('Overseer snapshot uses the cwf collector and preserves task inks', async (
   assert.equal(taskState({ ...tasks[2], state: 'terminal', outcome: 'completed' }, new Set()).ink, 'done')
 
   const live = await serveTest(t, config, { readSnapshot: () => ({ tasks: [], cleared: [] }) })
-  assert.deepEqual(await live.request('/overseer/snapshot'), { tasks: [], cleared: [], agentActive: false, inspecting: [] })
+  assert.deepEqual(await live.request('/overseer/snapshot'), { tasks: [], agentActive: false, inspecting: [] })
   const offline = await serveTest(t, config, { readSnapshot: () => { throw new Error('Collector missing') } })
   assert.deepEqual(await offline.request('/overseer/snapshot', 'GET', undefined, 503), { error: 'cwf snapshot unavailable' })
 })
