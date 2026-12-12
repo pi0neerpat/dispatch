@@ -4,6 +4,7 @@ import { phases } from './taskState.js'
 import { drawDetailIcon } from './detailIcons.js'
 import { duration } from './duration.js'
 import { elapsedPosition } from './elapsedPosition.js'
+import { costSpans } from './costSpans.js'
 import claudeIcon from './agents/claude.png'
 import codexIcon from './agents/codex.png'
 
@@ -11,7 +12,7 @@ const palette = {
   bg: '--overseer-review-bg', panel: '--overseer-review-panel', line: '--overseer-review-line',
   text: '--overseer-review-fg', muted: '--overseer-review-muted', hover: '--overseer-review-hover',
   focus: '--overseer-review-focus', fg: '--fg', surface: '--surface', raised: '--raised',
-  border: '--border', page: '--bg',
+  border: '--border', page: '--bg', idle: '--muted',
   build: '--overseer-phase-build', fix: '--overseer-phase-fix', verify: '--overseer-phase-verify',
   review: '--overseer-phase-review', audit: '--overseer-phase-audit', sre: '--overseer-phase-sre',
   cleanup: '--overseer-phase-cleanup', timeline: '--overseer-timeline-label',
@@ -192,25 +193,27 @@ export function mountTaskDetail(host, getModel) {
         p.line(left, levelY(mean), right + 9, levelY(mean))
         p.drawingContext.setLineDash([])
       }
-      let previousX = left
       let previousY = bottom
-      let ink = colors[phaseColors[series[0].phase]] || colors.working
       const total = workflowSpan()
+      const scale = (seconds) => elapsedPosition(seconds, total, left, right)
+      const phaseInk = (phase) => colors[phaseColors[phase]] || colors.working
       p.strokeWeight(2.5)
+      for (const { start, end, costUsd, session } of costSpans(series, model.timeline, total)) {
+        const py = levelY(costUsd)
+        p.stroke(session ? phaseInk(session.phase) : colors.idle)
+        p.drawingContext.setLineDash(session ? [] : [1, 5])
+        p.line(scale(start), py, scale(end), py)
+      }
+      p.drawingContext.setLineDash([])
       for (const point of series) {
-        const px = elapsedPosition(point.elapsed, total, left, right)
+        const px = scale(point.elapsed)
         const py = levelY(point.costUsd)
-        p.stroke(ink)
-        p.line(previousX, previousY, px, previousY)
-        ink = colors[phaseColors[point.phase]] || colors.working
-        p.stroke(ink)
+        p.stroke(phaseInk(point.phase))
         p.line(px, previousY, px, py)
-        previousX = px
         previousY = py
       }
-      p.line(previousX, previousY, right, previousY)
       p.noStroke()
-      p.fill(ink)
+      p.fill(phaseInk(last.phase))
       p.circle(right, levelY(last.costUsd), 5)
       const totalY = levelY(last.costUsd)
       text(money.format(last.costUsd), x + w - 10, totalY, 10, colors.timeline)
@@ -377,11 +380,7 @@ export function mountTaskDetail(host, getModel) {
         y = end
       }
 
-      if (model.clear) {
-        if (draw) drawStatus(p, 'No pending request', x + w / 2, y + 53, 70, false, colors.text)
-        y += 104
-      }
-      if (model.notice && (model.error || !model.request && !model.clear)) {
+      if (model.notice && (model.error || !model.request)) {
         const lines = wrap(model.notice, w, 15)
         if (draw) lines.forEach((line, index) => text(line, x, y + 10 + index * 20, 15))
         y += lines.length * 20
@@ -483,7 +482,7 @@ export function mountTaskDetail(host, getModel) {
       const width = Math.min(728, p.width - (narrow ? 18 : 26))
       const x = Math.round((p.width - width) / 2)
       let y = header(x, p.width <= 840 ? 58 : 13, width, draw) + 9
-      y = requestSummary(x, y, width, draw) + 7
+      if (model.summary) y = requestSummary(x, y, width, draw) + 7
       const signalWidth = Math.round((width - 7) * 2 / 3)
       if (draw) {
         box(x, y, signalWidth, 58)

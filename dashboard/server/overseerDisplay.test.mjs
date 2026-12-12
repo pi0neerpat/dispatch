@@ -6,6 +6,8 @@ import { elapsedPosition } from '../src/overseer/elapsedPosition.js'
 test('workflow names replace hyphens and omit a leading date', () => {
   assert.equal(displayName('20261121-feat-menubar-appearance'), 'feat menubar appearance')
   assert.equal(displayName('2026-12-11-overseer-cost'), 'overseer cost')
+  assert.equal(displayName('2026 12-11-website-downloads-spec'), 'website downloads spec')
+  assert.equal(displayName('2026 12-11-note-styles-combined-spec'), 'note styles combined spec')
   assert.equal(displayName('plain-name'), 'plain name')
   assert.equal(displayName('20261121-'), '20261121-')
 })

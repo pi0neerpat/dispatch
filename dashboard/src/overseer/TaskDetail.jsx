@@ -136,26 +136,23 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
   const needsAttention = ['alert', 'review'].includes(task.needs?.level)
   const needsTitle = task.needs?.level === 'review' ? 'Review needed' : 'Attention needed'
   const responseLabel = textActions.includes('feedback') ? 'Review feedback' : 'Message'
-  const request = prompt || requestActions.length ? {
+  const request = requestActions.length ? {
     question: prompt?.question || (needsAttention ? readable(task.needs.reason) || needsTitle : ''),
     sender: (prompt?.sender ? prompt.sender === 'sre' : state.sre) ? 'activity' : 'eye',
     switchable: !!nextPrompt && !mutation.isPending,
     actions: requestActions.map((action) => ({ ...action, selected: !custom && selected?.id === action.id })),
     custom, canWrite: !!customAction, confirmDisabled, pending: mutation.isPending, sent,
   } : null
-  const clear = !!detail && !detail.inboxUnavailable && !request
   const inputStatus = mutation.isPending ? 'Sending to cwf…' : mutation.isSuccess ? 'Sent to cwf.' : ''
-  const notice = mutation.error?.message || query.error?.message ||
-    (detail?.inboxUnavailable ? 'cwf Inbox is unavailable.' : query.isPending ? 'Loading workflow history…' : inputStatus)
+  const notice = mutation.error?.message || query.error?.message || inputStatus
   const history = detail ? histories.map(([id, label]) => ({
     id, label, open: !!openHistory[id], rows: historyRows(detail[id] ?? []),
   })) : []
-  const summary = {
-    label: prompt?.question || (needsAttention ? readable(task.needs.reason) || needsTitle :
-      detail?.inboxUnavailable ? 'cwf Inbox is unavailable' : 'No pending request'),
-    options: prompt?.options ?? [],
+  const summary = request ? {
+    label: request.question || requestActions[0].label,
+    options: choices,
     open: summaryOpen,
-  }
+  } : null
 
   function perform(id) {
     if (id === 'close') return onClose()
@@ -182,7 +179,7 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
 
   scene.current = { title, repo: task.repo || task.repo_key, ...state, status, expandedStatus,
     signals, links, metrics, usageLabel, costCheckpoints, meanCost, timeline, wallSeconds: telemetry?.wallSeconds,
-    history, summary, openTip, request, clear, notice, error: mutation.isError || query.isError, perform, focused, wallLabel: metrics[0].value,
+    history, summary, openTip, request, notice, error: mutation.isError || query.isError, perform, focused, wallLabel: metrics[0].value,
     inputHeight: () => input.current?.offsetHeight || 52,
     positionInput: (rect) => {
       if (input.current && rect) {
@@ -232,13 +229,13 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
         <h2>{title}</h2>
         <p>{task.repo || task.repo_key}</p>
         <p data-testid="task-status" aria-live="polite">{status}</p>
-        <section aria-label="Operator requests">
+        {summary && <section aria-label="Operator requests">
           {summary.options.length ? <>
             <button type="button" aria-expanded={summary.open} onClick={() => perform('request-summary')}
               {...focus('request-summary')}>{summary.label}</button>
             {summary.open && <p>{summary.options.join(' · ')}</p>}
           </> : <p>{summary.label}</p>}
-        </section>
+        </section>}
         <div role="group" aria-label="Model and services">
           {signals.map(({ id, tip }) => tooltip(id, tip))}
         </div>
@@ -275,10 +272,9 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
             <li key={index}>{[label, date, text].filter(Boolean).join(' · ')}</li>)}</ol> : <p>None recorded</p>)}
         </section>)}
       </div>
-      <section aria-label="Operator response">
+      <section aria-label={request ? 'Operator response' : undefined}>
         <div className="overseer-detail-mirror">
           {request?.question && <h3 aria-live="polite">{request.question}</h3>}
-          {clear && <span role="img" aria-label="No pending request" />}
           {request && (nextPrompt ? <button type="button" disabled={!request.switchable}
             aria-label={`${request.sender === 'activity' ? 'SRE' : 'Overseer'} request. Switch to ${nextPrompt.sender === 'sre' ? 'SRE' : 'Overseer'}`}
             onClick={() => perform('reply-sender')} {...focus('reply-sender')} /> :

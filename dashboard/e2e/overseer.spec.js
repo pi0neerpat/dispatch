@@ -121,9 +121,9 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   await expect(detail.getByRole('status')).toHaveText('Sent to cwf.', { timeout: 30_000 })
   expect(writes).toEqual([{ url: '/api/decide', body: { item_id: 'workflow:blocked', choice: 'Inspect checks' } }])
   writeFileSync(join(dir, 'task.json'), JSON.stringify({ engine: 'v2', repo_key, task_id, state: 'active', step: 'verify' }))
-  await expect(response.getByRole('img', { name: 'No pending request' })).toHaveCount(1, { timeout: 30_000 })
   await expect(detail.getByTestId('task-status')).toHaveText('Verifying')
-  await expect(response.getByText('No pending request')).toHaveCount(0)
+  await expect(summary).toHaveCount(0, { timeout: 30_000 })
+  await expect(response).toHaveCount(0)
   await page.setViewportSize(desktopViewport)
   await page.keyboard.press('Escape')
   await expect(detail).toHaveCount(0)
@@ -148,17 +148,28 @@ for (const hasAverages of [true, false]) {
         return type.includes('webgl') ? null : getContext.call(this, type, options)
       }
       const context = CanvasRenderingContext2D.prototype
-      const { moveTo, lineTo } = context
+      const { moveTo, lineTo, fillText } = context
       const starts = new WeakMap()
       window.timingMarkers = new Set()
+      window.costSpans = new Set()
+      window.detailText = new Set()
+      const isDetail = (ctx) => ctx.canvas.closest('[data-testid="task-detail-canvas"]')
       context.moveTo = function (x, y) {
-        starts.set(this, x)
+        starts.set(this, { x, y })
         return moveTo.call(this, x, y)
       }
       context.lineTo = function (x, y) {
-        if (starts.get(this) === x && this.strokeStyle === '#ffcc71' && this.getLineDash().join() === '4,4' &&
-            this.canvas.closest('[data-testid="task-detail-canvas"]')) window.timingMarkers.add(y)
+        const start = starts.get(this)
+        if (start && isDetail(this)) {
+          const dash = this.getLineDash().join()
+          if (start.x === x && this.strokeStyle === '#ffcc71' && dash === '4,4') window.timingMarkers.add(y)
+          if (start.y === y && start.x < x && this.lineWidth === 2.5) window.costSpans.add(`${this.strokeStyle}:${dash}`)
+        }
         return lineTo.call(this, x, y)
+      }
+      context.fillText = function (text, ...args) {
+        if (isDetail(this)) window.detailText.add(text)
+        return fillText.call(this, text, ...args)
       }
     })
     if (!hasAverages) await page.route('**/api/overseer/workflow-cost-average', async (route) => {
@@ -167,8 +178,14 @@ for (const hasAverages of [true, false]) {
       await route.fulfill({ response, json: { ...averages, averageWallSeconds: null, averageAgentSeconds: null } })
     })
 
-    const task = { ...tasks.find(({ name }) => name === 'Main window shell'), name: '20261121-feat-menubar-appearance' }
+    const task = { ...tasks.find(({ name }) => name === 'Main window shell'), name: '2026 12-11-website-downloads-spec' }
     const { repo_key, task_id } = task
+    await page.route(`**/api/overseer/tasks/${repo_key}/${task_id}`, async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), inboxUnavailable: true,
+        prompt: { question: 'Stale question', options: [], sender: 'sre' },
+      } })
+    })
     dispatch.setSnapshot([task])
     const now = Date.now()
     const at = (seconds) => new Date(now + seconds * 1000).toISOString()
@@ -198,17 +215,23 @@ for (const hasAverages of [true, false]) {
 
     await page.goto(dispatch.url)
     await page.getByRole('link', { name: 'Overseer' }).click()
-    const card = page.getByRole('button', { name: 'feat menubar appearance, Working' })
-    await expect(card).toHaveText('feat menubar appearance')
+    const card = page.getByRole('button', { name: 'website downloads spec, Working' })
+    await expect(card).toHaveText('website downloads spec')
     await card.press('Enter')
     const detail = page.getByRole('region', { name: 'Workflow detail' })
-    await expect(detail.getByRole('heading', { name: 'feat menubar appearance' })).toBeAttached()
+    await expect(detail.getByRole('heading', { name: 'website downloads spec' })).toBeAttached()
     await expect(detail.getByText('Average workflow cost $8.00.')).toBeAttached()
     await expect(detail.getByText(hasAverages
       ? 'Average wall clock 3h 10min. Average agent time 1h 5min.'
       : 'Average wall clock Unknown. Average agent time Unknown.')).toBeAttached()
     const canvas = detail.getByTestId('task-detail-canvas').locator('canvas')
     await expect(canvas).toBeVisible()
+    await expect.poll(() => page.evaluate(() => [...window.costSpans])).toEqual(expect.arrayContaining([
+      '#8f9fa5:1,5', '#3ddc84:', '#e9edf2:',
+    ]))
+    await expect(detail.getByRole('region', { name: 'Operator requests' })).toHaveCount(0)
+    await expect(detail.getByRole('region', { name: 'Operator response' })).toHaveCount(0)
+    expect(await page.evaluate(() => [...window.detailText].join(' '))).not.toMatch(/No pending request|cwf Inbox is unavailable|Stale question/)
     if (hasAverages) {
       await expect.poll(() => page.evaluate(() => window.timingMarkers.size)).toBeGreaterThanOrEqual(2)
       await detail.screenshot({ path: testInfo.outputPath('workflow-detail.png') })
