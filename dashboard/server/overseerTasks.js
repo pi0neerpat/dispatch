@@ -272,32 +272,42 @@ async function workflowCostAverage(config) {
   }
   let count = 0
   let total = 0
+  let wallTotal = 0
+  let wallCount = 0
+  let agentTotal = 0
+  let agentCount = 0
   await Promise.all(Array.from({ length: 4 }, async () => {
     for await (const path of tasks) {
       const [repo, taskId] = path.split(sep)
       const cached = uniqueIds.get(taskId) ? receipts?.[taskId]?.cost : null
-      if (Number.isFinite(cached) && cached >= 0) {
-        const task = await readJsonFile(resolve(workflows, path))
-        if (task?.repo_key === repo && task.task_id === taskId && task.worktree &&
-          (task.state === 'done' || task.state === 'terminal' && ['done', 'merged'].includes(task.outcome))) {
-          count++
-          total += cached
-          continue
-        }
-      }
       const detail = await readDetail(config, { repo, taskId }, true).catch((error) => {
         if (error.status === 404) return null
         throw error
       })
       if (!detail) continue
-      const { costUsd } = await recordedUsage(config, detail, rollouts)
+      const { task } = detail
+      const hasCachedCost = Number.isFinite(cached) && cached >= 0 && task.worktree &&
+        (task.state === 'done' || task.state === 'terminal' && ['done', 'merged'].includes(task.outcome))
+      const costUsd = hasCachedCost ? cached : (await recordedUsage(config, detail, rollouts)).costUsd
       if (!Number.isFinite(costUsd)) continue
       total += costUsd
       count++
+      if (!terminalStates.has(task.state)) continue
+      const { wallSeconds, agentSeconds } = taskTelemetry(detail)
+      if (Number.isFinite(wallSeconds)) {
+        wallTotal += wallSeconds
+        wallCount++
+      }
+      if (Number.isFinite(agentSeconds)) {
+        agentTotal += agentSeconds
+        agentCount++
+      }
     }
   }))
   // Receipts averages one total per feature. Include any cwf state with a recorded cost.
-  return { averageCostUsd: count ? total / count : null, workflowCount: count }
+  return { averageCostUsd: count ? total / count : null, workflowCount: count,
+    averageWallSeconds: wallCount ? wallTotal / wallCount : null,
+    averageAgentSeconds: agentCount ? agentTotal / agentCount : null }
 }
 
 function cliActions(task) {

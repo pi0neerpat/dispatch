@@ -6,6 +6,7 @@ import OverseerChat, { snapshotKey } from '../overseer/OverseerChat.jsx'
 import TaskDetail from '../overseer/TaskDetail.jsx'
 import { mountOrb } from '../overseer/orb.js'
 import { taskState } from '../overseer/taskState.js'
+import { displayName } from '../overseer/displayName.js'
 import '../overseer/overseer.css'
 
 const taskLimit = 24
@@ -68,14 +69,15 @@ export default function OverseerTab() {
         {displayed.map((item) => {
           const { ink, status, sre, inspected } = taskState(item, inspecting)
           const focused = item.key === selected
+          const name = displayName(item.name)
           return <button key={item.key} type="button" className="overseer-card" data-ink={ink}
-            aria-label={[item.name, status, inspected && 'Overseer inspecting', sre && 'SRE active'].filter(Boolean).join(', ')}
+            aria-label={[name, status, inspected && 'Overseer inspecting', sre && 'SRE active'].filter(Boolean).join(', ')}
             aria-hidden={task && !focused ? true : undefined} disabled={!!task} data-focused={focused || undefined}
             ref={(node) => {
               if (node) cards.current.set(item.key, node)
               else cards.current.delete(item.key)
             }}
-            onClick={() => { restoreFocus.current = item.key; setSelected(item.key) }}><span>{item.name}</span></button>
+            onClick={() => { restoreFocus.current = item.key; setSelected(item.key) }}><span>{name}</span></button>
         })}
       </div>
       {task && <TaskDetail key={task.key} task={task} inspecting={inspecting} returning={returning}

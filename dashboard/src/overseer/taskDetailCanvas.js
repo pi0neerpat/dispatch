@@ -2,6 +2,8 @@ import P5 from 'p5'
 import { drawStatus } from './statusGlyph.js'
 import { phases } from './taskState.js'
 import { drawDetailIcon } from './detailIcons.js'
+import { duration } from './duration.js'
+import { elapsedPosition } from './elapsedPosition.js'
 import claudeIcon from './agents/claude.png'
 import codexIcon from './agents/codex.png'
 
@@ -159,6 +161,9 @@ export function mountTaskDetail(host, getModel) {
       })
     }
 
+    const workflowSpan = () => model.wallSeconds > 0 ? model.wallSeconds : Math.max(1,
+      ...model.timeline.map(({ end, start }) => end ?? start ?? 0), model.costCheckpoints.at(-1)?.elapsed ?? 0)
+
     function chart(x, y, w, h) {
       box(x, y, w, h)
       const series = model.costCheckpoints
@@ -189,17 +194,23 @@ export function mountTaskDetail(host, getModel) {
       }
       let previousX = left
       let previousY = bottom
+      let ink = colors[phaseColors[series[0].phase]] || colors.working
+      const total = workflowSpan()
       p.strokeWeight(2.5)
-      series.forEach((point, index) => {
-        const px = left + (right - left) * (index + 1) / series.length
+      for (const point of series) {
+        const px = elapsedPosition(point.elapsed, total, left, right)
         const py = levelY(point.costUsd)
-        p.stroke(colors[phaseColors[point.phase]] || colors.working)
-        p.line(previousX, previousY, px, py)
+        p.stroke(ink)
+        p.line(previousX, previousY, px, previousY)
+        ink = colors[phaseColors[point.phase]] || colors.working
+        p.stroke(ink)
+        p.line(px, previousY, px, py)
         previousX = px
         previousY = py
-      })
+      }
+      p.line(previousX, previousY, right, previousY)
       p.noStroke()
-      p.fill(colors[phaseColors[last.phase]] || colors.working)
+      p.fill(ink)
       p.circle(right, levelY(last.costUsd), 5)
       const totalY = levelY(last.costUsd)
       text(money.format(last.costUsd), x + w - 10, totalY, 10, colors.timeline)
@@ -223,8 +234,8 @@ export function mountTaskDetail(host, getModel) {
         })
         return
       }
-      const total = model.wallSeconds > 0 ? model.wallSeconds : Math.max(1, ...model.timeline.map(({ end, start }) => end ?? start ?? 0))
-      const scale = (seconds) => x + 15 + (w - 30) * Math.max(0, Math.min(1, seconds / total))
+      const total = workflowSpan()
+      const scale = (seconds) => elapsedPosition(seconds, total, x + 15, x + w - 15)
       p.stroke(colors.track)
       p.line(scale(0), y + 22, scale(total), y + 22)
       let hovered
@@ -252,11 +263,12 @@ export function mountTaskDetail(host, getModel) {
     function timeComparison(x, y, w, h) {
       box(x, y, w, h)
       const top = y + (h - 88) / 2
-      const scale = Math.max(1, ...model.metrics.map(({ seconds }) => seconds ?? 0))
+      const scale = Math.max(1, ...model.metrics.flatMap(({ seconds, average }) => [seconds ?? 0, average ?? 0]))
       p.textSize(14)
       p.textStyle(p.NORMAL)
       const labelWidth = Math.max(66, ...model.metrics.map(({ value }) => p.textWidth(value) + 8))
       const barWidth = Math.max(0, w - 57 - labelWidth)
+      const barStart = x + 43
       model.metrics.forEach((metric, index) => {
         const yy = top + index * 44
         const mid = yy + 22
@@ -264,9 +276,22 @@ export function mountTaskDetail(host, getModel) {
         if (contains(target)) box(target.x, yy, target.w, target.h, colors.hover, null)
         if (index) box(target.x, yy, target.w, 1, colors.line, null)
         drawDetailIcon(p, index ? 'bot' : 'clock', x + 23, mid, 20, colors.text)
+        if (Number.isFinite(metric.seconds) || Number.isFinite(metric.average)) {
+          box(barStart, mid - 4, barWidth, 8, colors.track, null)
+        }
         if (Number.isFinite(metric.seconds)) {
-          box(x + 43, mid - 4, barWidth, 8, colors.track, null)
-          box(x + 43, mid - 4, barWidth * metric.seconds / scale, 8, index ? colors.muted : colors.text, null)
+          box(barStart, mid - 4, barWidth * metric.seconds / scale, 8, index ? colors.muted : colors.text, null)
+        }
+        if (Number.isFinite(metric.average)) {
+          const markerX = elapsedPosition(metric.average, scale, barStart, barStart + barWidth)
+          p.stroke(colors.focus)
+          p.drawingContext.setLineDash([4, 4])
+          p.line(markerX, mid - 9, markerX, mid + 9)
+          p.drawingContext.setLineDash([])
+          const label = duration(metric.average)
+          p.textSize(10)
+          const labelX = Math.max(barStart, Math.min(markerX + 4, barStart + barWidth - p.textWidth(label)))
+          text(label, labelX, mid - 15, 10, colors.focus, p.NORMAL, barWidth)
         }
         p.textAlign(p.RIGHT, p.CENTER)
         text(metric.value, x + w - 14, mid, 14)

@@ -138,6 +138,86 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   expect(errors).toEqual([])
 })
 
+for (const hasAverages of [true, false]) {
+  test(`Overseer workflow detail ${hasAverages ? 'draws' : 'omits'} timing average markers`, async ({ page, dispatch }, testInfo) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width: 1280, height: 920 })
+    await page.addInitScript(() => {
+      const { getContext } = HTMLCanvasElement.prototype
+      HTMLCanvasElement.prototype.getContext = function (type, options) {
+        return type.includes('webgl') ? null : getContext.call(this, type, options)
+      }
+      const context = CanvasRenderingContext2D.prototype
+      const { moveTo, lineTo } = context
+      const starts = new WeakMap()
+      window.timingMarkers = new Set()
+      context.moveTo = function (x, y) {
+        starts.set(this, x)
+        return moveTo.call(this, x, y)
+      }
+      context.lineTo = function (x, y) {
+        if (starts.get(this) === x && this.strokeStyle === '#ffcc71' && this.getLineDash().join() === '4,4' &&
+            this.canvas.closest('[data-testid="task-detail-canvas"]')) window.timingMarkers.add(y)
+        return lineTo.call(this, x, y)
+      }
+    })
+    if (!hasAverages) await page.route('**/api/overseer/workflow-cost-average', async (route) => {
+      const response = await route.fetch()
+      const averages = await response.json()
+      await route.fulfill({ response, json: { ...averages, averageWallSeconds: null, averageAgentSeconds: null } })
+    })
+
+    const task = { ...tasks.find(({ name }) => name === 'Main window shell'), name: '20261121-feat-menubar-appearance' }
+    const { repo_key, task_id } = task
+    dispatch.setSnapshot([task])
+    const now = Date.now()
+    const at = (seconds) => new Date(now + seconds * 1000).toISOString()
+    function writeWorkflow(id, state, created, updated, sessions) {
+      const dir = join(dispatch.cwfStateRoot, 'workflows', repo_key, id)
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'task.json'), JSON.stringify({
+        engine: 'v2', task_id: id, repo_key, state, timestamps: { created: at(created), updated: at(updated) },
+      }))
+      const events = sessions.flatMap(({ phase, start, end, cost }, index) => {
+        const session_id = `${phase}-${index}`
+        dispatch.setTaskUsage(repo_key, id, session_id, { at: at(end), total_cost_usd: cost })
+        return [
+          { type: 'session_start', phase, session_id, at: at(start) },
+          { type: 'session_end', phase, session_id, at: at(end) },
+        ]
+      })
+      writeFileSync(join(dir, 'events.jsonl'), events.map(JSON.stringify).join('\n') + '\n')
+    }
+    writeWorkflow(task_id, 'paused', -7200, 0, [
+      { phase: 'build', start: -7000, end: -6300, cost: 3 },
+      { phase: 'verify', start: -2100, end: -700, cost: 7 },
+    ])
+    writeWorkflow('finished-baseline', 'done', -12000, -600, [
+      { phase: 'build', start: -11600, end: -7700, cost: 6 },
+    ])
+
+    await page.goto(dispatch.url)
+    await page.getByRole('link', { name: 'Overseer' }).click()
+    const card = page.getByRole('button', { name: 'feat menubar appearance, Working' })
+    await expect(card).toHaveText('feat menubar appearance')
+    await card.press('Enter')
+    const detail = page.getByRole('region', { name: 'Workflow detail' })
+    await expect(detail.getByRole('heading', { name: 'feat menubar appearance' })).toBeAttached()
+    await expect(detail.getByText('Average workflow cost $8.00.')).toBeAttached()
+    await expect(detail.getByText(hasAverages
+      ? 'Average wall clock 3h 10min. Average agent time 1h 5min.'
+      : 'Average wall clock Unknown. Average agent time Unknown.')).toBeAttached()
+    const canvas = detail.getByTestId('task-detail-canvas').locator('canvas')
+    await expect(canvas).toBeVisible()
+    if (hasAverages) {
+      await expect.poll(() => page.evaluate(() => window.timingMarkers.size)).toBeGreaterThanOrEqual(2)
+      await detail.screenshot({ path: testInfo.outputPath('workflow-detail.png') })
+    } else {
+      expect(await page.evaluate(() => window.timingMarkers.size)).toBe(0)
+    }
+  })
+}
+
 test('Overseer and Organism fill the main area and handle snapshot edge cases', async ({ page, dispatch }) => {
   await page.addInitScript(() => {
     const getContext = HTMLCanvasElement.prototype.getContext

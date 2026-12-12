@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
+import { syncBuiltinESMExports } from 'node:module'
+import os from 'node:os'
 import { test } from 'node:test'
 import { fake, fixture, serveTest } from './test-fixture.mjs'
 
@@ -205,7 +207,43 @@ test('workflow cost average counts one recorded total per task across states', a
     await writeFile(join(dir, 'results', 'session-1.json'), JSON.stringify({ total_cost_usd: cost }))
   }
   const app = await serveTest(t, config)
-  assert.deepEqual(await app.request('/overseer/workflow-cost-average'), { averageCostUsd: 3, workflowCount: 3 })
+  assert.deepEqual(await app.request('/overseer/workflow-cost-average'), {
+    averageCostUsd: 3, workflowCount: 3, averageWallSeconds: null, averageAgentSeconds: null,
+  })
+})
+
+test('workflow timing averages count finite timings from finished workflows with recorded or cached cost', async (t) => {
+  const config = fixture(t)
+  config.cwfStateRoot = join(config.root, '.local/state/clauffice')
+  const cache = join(config.root, 'Library/Caches')
+  await mkdir(cache, { recursive: true })
+  await writeFile(join(cache, 'vibe-proof.json'), JSON.stringify({ cached: { cost: 6 } }))
+  const at = (seconds) => new Date(Date.UTC(2026, 11, 11, 10, 0, seconds)).toISOString()
+  for (const [task_id, state, cost, wall, agent] of [
+    ['cached', 'done', null, 180, 60], ['wall-only', 'terminal', 4, 300, null],
+    ['agent-only', 'done', 2, null, 120], ['open', 'active', 8, 400, 180],
+    ['no-cost', 'done', null, 600, 500],
+  ]) {
+    const dir = join(config.cwfStateRoot, 'workflows', 'repo', task_id)
+    await mkdir(join(dir, 'results'), { recursive: true })
+    const timestamps = wall === null ? {} : { created: at(0), updated: at(wall) }
+    await writeFile(join(dir, 'task.json'), JSON.stringify({ task_id, repo_key: 'repo', state, timestamps, worktree: config.root }))
+    const events = [{ type: 'session_start', session_id: 'session-1', at: at(0) }]
+    if (agent !== null) events.push({ type: 'session_end', session_id: 'session-1', at: at(agent) })
+    await writeFile(join(dir, 'events.jsonl'), events.map(JSON.stringify).join('\n') + '\n')
+    if (cost !== null) await writeFile(join(dir, 'results', 'session-1.json'), JSON.stringify({ total_cost_usd: cost }))
+  }
+  const app = await serveTest(t, config)
+  const homedir = t.mock.method(os, 'homedir', () => config.root)
+  syncBuiltinESMExports()
+  try {
+    assert.deepEqual(await app.request('/overseer/workflow-cost-average'), {
+      averageCostUsd: 5, workflowCount: 4, averageWallSeconds: 240, averageAgentSeconds: 90,
+    })
+  } finally {
+    homedir.mock.restore()
+    syncBuiltinESMExports()
+  }
 })
 
 test('cockpit counts task rollouts once and estimates unreported costs', async (t) => {

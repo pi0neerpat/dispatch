@@ -5,6 +5,7 @@ import { snapshotKey } from './OverseerChat.jsx'
 import { detailStatus, phases, taskState } from './taskState.js'
 import { mountTaskDetail } from './taskDetailCanvas.js'
 import { duration } from './duration.js'
+import { displayName } from './displayName.js'
 
 const readable = (value) => typeof value === 'string' ? value.replaceAll('_', ' ') : ''
 const eventTime = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
@@ -80,15 +81,22 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
   const telemetry = detail?.telemetry
   const { tokens, costUsd, costEstimated, series = [] } = telemetry?.usage ?? {}
   const timeline = telemetry?.sessions ?? []
-  const costCheckpoints = costByPhase(series, timeline)
+  const createdAt = Date.parse(detail?.task.timestamps?.created)
+  const created = Number.isFinite(createdAt) ? createdAt : Date.parse(series[0]?.timestamp)
+  const costCheckpoints = costByPhase(series, timeline).map((point) => ({
+    ...point, elapsed: (Date.parse(point.timestamp) - created) / 1000,
+  }))
   const meanCost = average.data?.averageCostUsd
+  const title = displayName(task.name)
   const usageLabel = [Number.isFinite(tokens) && `${tokenCount.format(tokens)} tokens`,
     Number.isFinite(costUsd) && `${usd.format(costUsd)} ${costEstimated ? 'estimated cost' : 'reported cost'}`].filter(Boolean).join(' · ') ||
     (query.isError ? 'Usage unavailable' : detail ? 'No recorded usage' : 'Loading usage…')
   const metrics = [
     { id: 'wall', label: 'Wall clock', value: duration(telemetry?.wallSeconds), seconds: telemetry?.wallSeconds,
+      average: average.data?.averageWallSeconds,
       tip: 'Wall clock · creation to current or terminal state' },
     { id: 'agent', label: 'Agent time', value: duration(telemetry?.agentSeconds), seconds: telemetry?.agentSeconds,
+      average: average.data?.averageAgentSeconds,
       tip: 'Agent time · sum of recorded phase sessions, including overlaps' },
   ]
   const model = telemetry?.model
@@ -172,7 +180,7 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
     setDraft({ id: !write && selected?.id === id && !custom ? null : id, message, custom: write })
   }
 
-  scene.current = { title: task.name, repo: task.repo || task.repo_key, ...state, status, expandedStatus,
+  scene.current = { title, repo: task.repo || task.repo_key, ...state, status, expandedStatus,
     signals, links, metrics, usageLabel, costCheckpoints, meanCost, timeline, wallSeconds: telemetry?.wallSeconds,
     history, summary, openTip, request, clear, notice, error: mutation.isError || query.isError, perform, focused, wallLabel: metrics[0].value,
     inputHeight: () => input.current?.offsetHeight || 52,
@@ -221,7 +229,7 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
       <div ref={host} data-testid="task-detail-canvas" aria-hidden="true" />
       <div className="overseer-detail-mirror">
         <button ref={closeRef} type="button" onClick={onClose} {...focus('close')}>Return to workflow overview</button>
-        <h2>{task.name}</h2>
+        <h2>{title}</h2>
         <p>{task.repo || task.repo_key}</p>
         <p data-testid="task-status" aria-live="polite">{status}</p>
         <section aria-label="Operator requests">
@@ -256,6 +264,7 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
             </li>)}
           </ol>
         </>}
+        <p>{metrics.map(({ label, average: seconds }) => `Average ${label.toLowerCase()} ${duration(seconds)}.`).join(' ')}</p>
         {metrics.map(({ id, label, value, tip }) => tooltip(id, `${label}: ${value}. ${tip}`))}
         {history.map(({ id, label, rows, open }) => <section key={id} aria-label={label}>
           <button type="button" aria-expanded={open} onClick={() => perform(id)} {...focus(id)}
