@@ -243,8 +243,12 @@ test('workflow cost average counts one recorded total per task across states', a
   })
 })
 
-test('workflow timing averages count finite timings from finished workflows with recorded or cached cost', async (t) => {
+test('workflow time averages come from the Receipts collector, independently of recorded costs', async (t) => {
   const config = fixture(t)
+  const widget = join(config.widgetDir, 'proof.widget')
+  await mkdir(widget)
+  const receipts = { features: [{ active_h: 3.4, wall_h: 8.2 }, { active_h: 0, wall_h: 2.1 }] }
+  await writeFile(join(widget, 'collect.py'), `print(${JSON.stringify(JSON.stringify(receipts))})\n`)
   config.cwfStateRoot = join(config.root, '.local/state/clauffice')
   const cache = join(config.root, 'Library/Caches')
   await mkdir(cache, { recursive: true })
@@ -268,13 +272,33 @@ test('workflow timing averages count finite timings from finished workflows with
   const homedir = t.mock.method(os, 'homedir', () => config.root)
   syncBuiltinESMExports()
   try {
-    assert.deepEqual(await app.request('/overseer/workflow-cost-average'), {
-      averageCostUsd: 5, workflowCount: 4, averageWallSeconds: 240, averageAgentSeconds: 90,
-    })
+    const { averageWallSeconds, ...averages } = await app.request('/overseer/workflow-cost-average')
+    assert.ok(Math.abs(averageWallSeconds - 18540) < 1e-9)
+    assert.deepEqual(averages, { averageCostUsd: 5, workflowCount: 4, averageAgentSeconds: 6120 })
   } finally {
     homedir.mock.restore()
     syncBuiltinESMExports()
   }
+})
+
+test('cockpit totals legacy sessions beyond the recent event history and uses the recorded finish', async (t) => {
+  const config = fixture(t)
+  const dir = await taskFixture(config, 'done')
+  const task = JSON.parse(await readFile(join(dir, 'task.json'), 'utf8'))
+  task.timestamps.state_entered = '2026-12-11T10:10:00Z'
+  task.timestamps.updated = '2026-12-11T10:20:00Z'
+  await writeFile(join(dir, 'task.json'), JSON.stringify(task))
+  await writeFile(join(dir, 'events.jsonl'), [
+    { type: 'session_start', at: '2026-12-11T10:01:00Z' },
+    { type: 'session_end', at: '2026-12-11T10:04:00Z' },
+    ...Array.from({ length: 401 }, () => ({ type: 'unrelated' })),
+    { type: 'session_start', at: '2026-12-11T10:05:00Z' },
+    { type: 'session_end', at: '2026-12-11T10:06:00Z' },
+  ].map(JSON.stringify).join('\n') + '\n')
+  const app = await serveTest(t, config)
+  const { telemetry } = await app.request('/overseer/tasks/repo/task')
+  assert.equal(telemetry.agentSeconds, 240)
+  assert.equal(telemetry.wallSeconds, 600)
 })
 
 test('cockpit counts task rollouts once and estimates unreported costs', async (t) => {

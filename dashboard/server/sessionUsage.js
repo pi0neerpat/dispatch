@@ -25,7 +25,7 @@ export async function readSessionEvents(file) {
   const events = []
   try {
     for await (const record of records(file)) {
-      if (record.type === 'session_start' && sessionId(record.session_id)) events.push(record)
+      if (record.type === 'session_start' || record.type === 'session_end') events.push(record)
     }
   } catch (error) { if (error.code !== 'ENOENT') throw error }
   return events

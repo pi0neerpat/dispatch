@@ -40,7 +40,8 @@ export function widgetRunner(config) {
       if (args[0] !== '-I' || !args[1]) throw httpError(403, 'Python requires an isolated widget script')
       args[1] = await trustedFile(config, args[1])
     }
-    const existing = cache.get(command)
+    const key = JSON.stringify([executable, ...args])
+    const existing = cache.get(key)
     if (existing && (!existing.expires || existing.expires > Date.now())) return existing.result
     if (cache.size >= 128) {
       for (const [key, entry] of cache) if (entry.expires <= Date.now()) cache.delete(key)
@@ -50,13 +51,27 @@ export function widgetRunner(config) {
     entry.result = run(executable, args, { env: cwfEnv(config) })
       .then(({ stdout }) => ({ output: stdout, error: null }), (error) => ({ output: error.stdout || '', error: failure(error) }))
       .finally(() => { entry.expires = Date.now() + 2000 })
-    cache.set(command, entry)
+    cache.set(key, entry)
     return entry.result
   }
 }
 
-export function router(config) {
-  const execute = widgetRunner(config)
+export async function receiptsTimingAverages(config, execute) {
+  let features
+  try {
+    const collector = resolve(config.widgetDir, 'proof.widget/collect.py')
+    const { output, error } = await execute(shellQuote.quote(['/usr/bin/python3', '-I', collector]))
+    if (!error) features = JSON.parse(output)?.features
+  } catch { /* Receipts is optional. */ }
+  const meanSeconds = (field) => {
+    const hours = Array.isArray(features) ? features.map((feature) => feature?.[field])
+      .filter((value) => Number.isFinite(value) && value >= 0) : []
+    return hours.length ? 3600 * (hours.reduce((sum, value) => sum + value, 0) / hours.length) : null
+  }
+  return { averageWallSeconds: meanSeconds('wall_h'), averageAgentSeconds: meanSeconds('active_h') }
+}
+
+export function router(config, execute = widgetRunner(config)) {
   return Router()
     .get('/widgets/shim.js', (_req, res) => res.type('js').send('export const { React, css, run } = globalThis.dispatchWidgetShim;'))
     .get('/widgets/:name.js', route(async (req, res) => {

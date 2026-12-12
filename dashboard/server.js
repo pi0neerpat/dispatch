@@ -12,7 +12,7 @@ import { scheduler } from './server/scheduler.js'
 import { specChat } from './server/specChat.js'
 import { router as stagingRoutes } from './server/staging.js'
 import { generateTitle } from './server/titles.js'
-import { router as widgetRoutes } from './server/widgets.js'
+import { router as widgetRoutes, widgetRunner } from './server/widgets.js'
 
 export function createApp(config, options = {}) {
   const app = express()
@@ -34,6 +34,7 @@ export function createApp(config, options = {}) {
   const { dispatch, recover } = dispatcher(config, drafts, readSnapshot, options.now)
   const schedule = scheduler(drafts, dispatch, options.now)
   const dist = resolve(options.dist ?? fileURLToPath(new URL('./dist/', import.meta.url)))
+  const executeWidget = widgetRunner(config)
   let startup
   app.disable('x-powered-by')
   app.use((req, res, next) => {
@@ -50,8 +51,8 @@ export function createApp(config, options = {}) {
     if (startup) return startup.then(() => next(), next)
     next()
   }, express.json({ limit: '256kb' }))
-  app.use('/api', configRoutes(config), cwfRoutes(config, readSnapshot), inboxRoutes(config), widgetRoutes(config),
-    overseerRoutes(config, readSnapshot, options), overseerTaskRoutes(config),
+  app.use('/api', configRoutes(config), cwfRoutes(config, readSnapshot), inboxRoutes(config), widgetRoutes(config, executeWidget),
+    overseerRoutes(config, readSnapshot, options), overseerTaskRoutes(config, executeWidget),
     stagingRoutes(config, drafts, (draft) => generateTitle(config, drafts, draft), specChat(config, drafts, options), dispatch))
   app.use('/api', (_req, res) => res.sendStatus(404))
   app.use(express.static(dist))

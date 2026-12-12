@@ -6,6 +6,7 @@ import { readInboxKey } from './inbox.js'
 import { buildWorkflowSre, readJsonFile, readJsonlTail, readTaskDetail, readTextCapped } from './observability.js'
 import { cwfEnv, failure, httpError, route, run } from './process.js'
 import { nativeUsageReader, priceUsage, sessionId } from './sessionUsage.js'
+import { receiptsTimingAverages } from './widgets.js'
 
 const actions = ['reply', 'resume', 'nudge', 'feedback']
 const terminalStates = new Set(['cancelled', 'done', 'merged', 'terminal'])
@@ -83,7 +84,8 @@ async function localTaskSpec(task) {
 }
 
 async function recordedUsage(config, { task, sessionEvents, results, repo_key, task_id }, rollouts) {
-  const sessions = new Map(sessionEvents.map((event) => [event.session_id, event]))
+  const sessions = new Map(sessionEvents.filter((event) => event.type === 'session_start' && sessionId(event.session_id))
+    .map((event) => [event.session_id, event]))
   if (sessionId(task.session?.id) && !sessions.has(task.session.id)) {
     sessions.set(task.session.id, { ...task.session, at: task.session.started_at })
   }
@@ -156,8 +158,7 @@ function taskTelemetry({ task, events, sessionEvents, results }) {
   const models = new Map(results.filter(({ session_id, model }) => session_id && modelName(model))
     .map(({ session_id, model }) => [session_id, model]))
   if (task.session?.id && modelName(task.session.model)) models.set(task.session.id, task.session.model)
-  for (const event of events) {
-    if (!['session_start', 'session_end'].includes(event.type)) continue
+  for (const event of sessionEvents) {
     const id = typeof event.session_id === 'string' ? event.session_id : null
     const at = typeof event.at === 'string' && timestamp(event.at) !== null ? event.at : null
     if (event.type === 'session_start') {
@@ -171,12 +172,14 @@ function taskTelemetry({ task, events, sessionEvents, results }) {
         active: false,
       }
       sessions.push(session)
-      if (id) {
+      // Legacy workflows logged a single phase session without IDs.
+      if (id === null) open.set(null, [session])
+      else {
         const pending = open.get(id) ?? []
         pending.push(session)
         open.set(id, pending)
       }
-    } else if (id && open.has(id)) {
+    } else if (open.has(id)) {
       const pending = open.get(id)
       const session = pending.shift()
       if (!pending.length) open.delete(id)
@@ -199,12 +202,12 @@ function taskTelemetry({ task, events, sessionEvents, results }) {
   const current = workflowSessions.findLast(({ active, phase }) => active && phase === task.step) ||
     workflowSessions.findLast(({ active }) => active)
   const recent = current || (modelName(task.session?.model) && !srePhases.has(task.session.step) ? task.session : null) ||
-    workflowSessions.at(-1) || sessionEvents.findLast(({ phase, model }) => modelName(model) && !srePhases.has(phase))
+    workflowSessions.at(-1)
   const model = recent ? { name: recent.model, harness: recent.harness || null } : null
   const finalTransition = events.findLast((event) => ['transition', 'v2_state'].includes(event.type) &&
     terminalStates.has(event.to) && timestamp(event.at) !== null)
   const wallEnd = terminalStates.has(task.state)
-    ? timestamp(finalTransition?.at) ?? timestamp(task.timestamps?.updated)
+    ? timestamp(finalTransition?.at) ?? timestamp(task.timestamps?.state_entered) ?? timestamp(task.timestamps?.updated)
     : now
   const wallSeconds = created !== null && Number.isFinite(wallEnd) && wallEnd >= created
     ? Math.floor((wallEnd - created) / 1000)
@@ -300,10 +303,6 @@ async function workflowCostAverage(config) {
   }
   let count = 0
   let total = 0
-  let wallTotal = 0
-  let wallCount = 0
-  let agentTotal = 0
-  let agentCount = 0
   await Promise.all(Array.from({ length: 4 }, async () => {
     for await (const path of tasks) {
       const [repo, taskId] = path.split(sep)
@@ -320,22 +319,10 @@ async function workflowCostAverage(config) {
       if (!Number.isFinite(costUsd)) continue
       total += costUsd
       count++
-      if (!terminalStates.has(task.state)) continue
-      const { wallSeconds, agentSeconds } = taskTelemetry(detail)
-      if (Number.isFinite(wallSeconds)) {
-        wallTotal += wallSeconds
-        wallCount++
-      }
-      if (Number.isFinite(agentSeconds)) {
-        agentTotal += agentSeconds
-        agentCount++
-      }
     }
   }))
   // Receipts averages one total per feature. Include any cwf state with a recorded cost.
-  return { averageCostUsd: count ? total / count : null, workflowCount: count,
-    averageWallSeconds: wallCount ? wallTotal / wallCount : null,
-    averageAgentSeconds: agentCount ? agentTotal / agentCount : null }
+  return { averageCostUsd: count ? total / count : null, workflowCount: count }
 }
 
 function cliActions(task) {
@@ -392,16 +379,16 @@ const decisionItems = (items) => items.filter((item) => item.lane === 'decide' &
   Array.isArray(item.options) && item.options.every((option) => typeof option === 'string') && item.options.length)
 const reviewItem = (items) => items.find((item) => item.lane === 'review' && item.condition === 'product_review')
 
-export function router(config) {
+export function router(config, executeWidget) {
   let average
   let averageExpiresAt = 0
   return Router()
     .get('/overseer/workflow-cost-average', route(async (_req, res) => {
       if (!average || Date.now() >= averageExpiresAt) {
         averageExpiresAt = Infinity
-        average = workflowCostAverage(config).then((result) => {
+        average = Promise.all([workflowCostAverage(config), receiptsTimingAverages(config, executeWidget)]).then(([cost, timing]) => {
           averageExpiresAt = Date.now() + 60_000
-          return result
+          return { ...cost, ...timing }
         }, (error) => {
           average = undefined
           throw error

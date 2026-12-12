@@ -190,11 +190,11 @@ for (const hasAverages of [true, false]) {
         return fillText.call(this, text, ...args)
       }
     })
-    if (!hasAverages) await page.route('**/api/overseer/workflow-cost-average', async (route) => {
-      const response = await route.fetch()
-      const averages = await response.json()
-      await route.fulfill({ response, json: { ...averages, averageWallSeconds: null, averageAgentSeconds: null } })
-    })
+    if (hasAverages) {
+      const widget = join(dispatch.widgetDir, 'proof.widget')
+      mkdirSync(widget)
+      writeFileSync(join(widget, 'collect.py'), `print('{"features":[{"wall_h":3.17,"active_h":1.09}]}')\n`)
+    }
 
     const task = { ...tasks.find(({ name }) => name === 'Main window shell'), name: '2026 12-11-website-downloads-spec' }
     const { repo_key, task_id } = task
