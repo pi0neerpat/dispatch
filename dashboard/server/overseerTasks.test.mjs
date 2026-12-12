@@ -76,11 +76,15 @@ test('cockpit replies through the authenticated cwf inbox and rejects stale choi
   await writeFile(join(dir, 'task.json'), JSON.stringify(task))
   await writeFile(join(config.cwfStateRoot, 'workflows/inbox-key'), 'test-secret')
   const writes = []
+  const decisions = [
+    { id: 'task:blocked', task_id: 'task', repo_key: 'repo', lane: 'decide', condition: 'blocked', since: entered, question: 'Choose', options: ['Retry', 'Inspect'] },
+    { id: 'task:other', task_id: 'task', repo_key: 'repo', lane: 'decide', since: entered, question: 'Review?', options: ['Review', 'Defer'] },
+  ]
   const inbox = createServer(async (req, res) => {
     if (req.headers['x-cwf-key'] !== 'test-secret') { res.writeHead(403).end('{}'); return }
     if (req.url === '/api/items') {
       res.setHeader('content-type', 'application/json')
-      res.end(JSON.stringify({ items: [{ id: 'task:blocked', task_id: 'task', repo_key: 'repo', lane: 'decide', since: entered, question: 'Choose', options: ['Retry', 'Inspect'] }] }))
+      res.end(JSON.stringify({ items: decisions }))
       return
     }
     let body = ''
@@ -94,11 +98,15 @@ test('cockpit replies through the authenticated cwf inbox and rejects stale choi
   config.inboxPort = inbox.address().port
   const app = await serveTest(t, config)
   const detail = await app.request('/overseer/tasks/repo/task')
-  assert.deepEqual(detail.prompt, { question: 'Choose', options: ['Retry', 'Inspect'], since: entered })
+  assert.deepEqual(detail.prompt, { id: 'task:blocked', question: 'Choose', options: ['Retry', 'Inspect'], since: entered, sender: 'sre' })
+  assert.deepEqual(detail.prompts.map(({ sender }) => sender), ['sre', 'overseer'])
   await app.request('/overseer/tasks/repo/task/actions', 'POST', { action: 'reply', choice: 'Retry', since: entered })
   assert.deepEqual(writes, [{ url: '/api/decide', body: { item_id: 'task:blocked', choice: 'Retry' } }])
   await app.request('/overseer/tasks/repo/task/actions', 'POST', { action: 'reply', choice: 'Nope', since: entered }, 409)
-  assert.equal(writes.length, 1)
+  await app.request('/overseer/tasks/repo/task/actions', 'POST', { action: 'reply', itemId: 'task:other', choice: 'Retry', since: entered }, 409)
+  await app.request('/overseer/tasks/repo/task/actions', 'POST', { action: 'reply', itemId: 'task:other', choice: 'Review', since: entered })
+  assert.equal(writes.length, 2)
+  assert.deepEqual(writes.at(-1), { url: '/api/decide', body: { item_id: 'task:other', choice: 'Review' } })
   const ready = JSON.parse(await readFile(join(dir, 'task.json'), 'utf8'))
   ready.state = 'ready_for_human'
   ready.pause_reason = null
@@ -155,6 +163,9 @@ test('cockpit exposes event-backed phase timing and safe task links', async (t) 
   ])
   assert.equal(detail.telemetry.model.name, 'opus')
   assert.equal(detail.telemetry.model.harness, 'claude')
+  task.session.ended = true
+  await writeFile(join(dir, 'task.json'), JSON.stringify(task))
+  assert.equal((await app.request('/overseer/tasks/repo/task')).telemetry.model.name, 'opus')
   assert.ok(detail.telemetry.wallSeconds >= detail.telemetry.agentSeconds)
   assert.equal(detail.telemetry.usage.tokens, 650)
   assert.ok(Math.abs(detail.telemetry.usage.costUsd - 0.4202905) < 1e-9)
@@ -163,17 +174,38 @@ test('cockpit exposes event-backed phase timing and safe task links', async (t) 
   assert.equal(detail.telemetry.prUrl, 'https://github.com/example/repo/pull/42')
 
   task.state = 'terminal'
+  task.session = null
   task.spec.path = join(config.root, '..', 'plans', 'another.md')
   task.timestamps.updated = new Date(now).toISOString()
   await writeFile(join(dir, 'task.json'), JSON.stringify(task))
+  await appendFile(join(dir, 'events.jsonl'), JSON.stringify({
+    type: 'session_end', session_id: 'review-1', at: new Date(now - 2_000).toISOString(),
+  }) + '\n')
   await appendFile(join(dir, 'events.jsonl'), JSON.stringify({
     type: 'v2_state', to: 'terminal', at: new Date(now - 2_000).toISOString(),
   }) + '\n')
   const terminal = await app.request('/overseer/tasks/repo/task')
   assert.equal(terminal.telemetry.wallSeconds, 8)
-  assert.equal(terminal.telemetry.agentSeconds, 4)
-  assert.equal(terminal.telemetry.model, null)
+  assert.equal(terminal.telemetry.agentSeconds, 5)
+  assert.equal(terminal.telemetry.model.name, 'opus')
   assert.equal(terminal.telemetry.specUrl, null)
+})
+
+test('workflow cost average counts one recorded total per task across states', async (t) => {
+  const config = fixture(t)
+  for (const [task_id, state, cost] of [
+    ['done', 'terminal', 6], ['open', 'active', 3], ['free', 'cancelled', 0], ['missing', 'done', null],
+  ]) {
+    const dir = join(config.cwfStateRoot, 'workflows', 'repo', task_id)
+    await mkdir(join(dir, 'results'), { recursive: true })
+    await writeFile(join(dir, 'task.json'), JSON.stringify({ task_id, repo_key: 'repo', state }))
+    await writeFile(join(dir, 'events.jsonl'), JSON.stringify({
+      type: 'session_start', session_id: 'session-1', at: '2026-12-11T10:01:00Z',
+    }) + '\n')
+    await writeFile(join(dir, 'results', 'session-1.json'), JSON.stringify({ total_cost_usd: cost }))
+  }
+  const app = await serveTest(t, config)
+  assert.deepEqual(await app.request('/overseer/workflow-cost-average'), { averageCostUsd: 3, workflowCount: 3 })
 })
 
 test('cockpit counts task rollouts once and estimates unreported costs', async (t) => {

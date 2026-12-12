@@ -24,6 +24,7 @@ const phaseColors = {
 const marks = ['Building', 'Verifying', 'Reviewing', 'Complete']
 const money = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' })
 const providerIcons = { claude: claudeIcon, codex: codexIcon }
+const inbox = { base: '#08140d', control: '#0c1b11', border: '#3b7347', ink: '#9deb9b', focus: '#ffcc71' }
 
 export function mountTaskDetail(host, getModel) {
   let observer
@@ -91,16 +92,6 @@ export function mountTaskDetail(host, getModel) {
       const target = { ...item, x, y, w, h }
       regions.push(target)
       return target
-    }
-
-    function button(item, x, y, w, h) {
-      const target = region({ ...item, click: !item.disabled }, x, y, w, h)
-      p.push()
-      if (item.disabled) p.drawingContext.globalAlpha = .48
-      box(x, y, w, h, contains(target) && !item.disabled ? colors.raised : colors.surface, colors.border, 4)
-      text(item.label, x + 9, y + h / 2, 13, colors.fg, p.NORMAL, w - 18)
-      p.pop()
-      if (model.focused.current === item.id) outline(target)
     }
 
     function header(x, y, w, draw) {
@@ -178,8 +169,8 @@ export function mountTaskDetail(host, getModel) {
         return
       }
       const last = series.at(-1)
-      const max = Math.max(2, Math.ceil(last.costUsd / 2) * 2)
-      const mean = series.reduce((sum, point) => sum + point.costUsd, 0) / series.length
+      const mean = model.meanCost
+      const max = Math.max(2, Math.ceil(Math.max(last.costUsd, mean ?? 0) / 2) * 2)
       const left = x + 47
       const right = x + w - 64
       const top = y + 22
@@ -190,10 +181,12 @@ export function mountTaskDetail(host, getModel) {
         box(left, levelY(level), right - left, 1, colors.line, null)
         text(`$${level}`, left - 6, levelY(level), 10, colors.muted)
       }
-      p.stroke(colors.focus)
-      p.drawingContext.setLineDash([4, 4])
-      p.line(left, levelY(mean), right + 9, levelY(mean))
-      p.drawingContext.setLineDash([])
+      if (Number.isFinite(mean)) {
+        p.stroke(colors.focus)
+        p.drawingContext.setLineDash([4, 4])
+        p.line(left, levelY(mean), right + 9, levelY(mean))
+        p.drawingContext.setLineDash([])
+      }
       let previousX = left
       let previousY = bottom
       p.strokeWeight(2.5)
@@ -209,9 +202,11 @@ export function mountTaskDetail(host, getModel) {
       p.fill(colors[phaseColors[last.phase]] || colors.working)
       p.circle(right, levelY(last.costUsd), 5)
       const totalY = levelY(last.costUsd)
-      const meanY = Math.max(totalY + 12, levelY(mean))
       text(money.format(last.costUsd), x + w - 10, totalY, 10, colors.timeline)
-      text(money.format(mean), x + w - 10, meanY, 10, colors.focus)
+      if (Number.isFinite(mean)) {
+        const meanY = mean > last.costUsd ? Math.min(totalY - 12, levelY(mean)) : Math.max(totalY + 12, levelY(mean))
+        text(money.format(mean), x + w - 10, meanY, 10, colors.focus)
+      }
       p.textAlign(p.LEFT, p.CENTER)
     }
 
@@ -233,14 +228,14 @@ export function mountTaskDetail(host, getModel) {
       p.stroke(colors.track)
       p.line(scale(0), y + 22, scale(total), y + 22)
       let hovered
-      model.timeline.forEach(({ phase, start, end, active }, index, sessions) => {
+      model.timeline.forEach(({ phase, start, end, active, model: sessionModel }, index, sessions) => {
         if (!Number.isFinite(start)) return
         const px = scale(start)
         const right = scale(end ?? (active ? total : start))
         const latest = index === sessions.length - 1
         const width = Math.max(1, right - px)
         box(px, y + (latest ? 15 : 18), width, latest ? 14 : 8, colors[phaseColors[phase]] || colors.muted, null)
-        if (contains({ x: px, y: y + 9, w: width, h: 30 })) hovered = phase.replaceAll('_', ' ')
+        if (contains({ x: px, y: y + 9, w: width, h: 30 })) hovered = [phase?.replaceAll('_', ' '), sessionModel].filter(Boolean).join(' · ')
         if (latest) {
           const center = (px + right) / 2
           p.noStroke()
@@ -248,7 +243,7 @@ export function mountTaskDetail(host, getModel) {
           p.triangle(center, y + 31, center - 4, y + 37, center + 4, y + 37)
         }
       })
-      if (hovered) text(hovered, x + 15, y + 47, 11, colors.timeline)
+      if (hovered) text(hovered, x + 15, y + 47, 11, colors.timeline, p.NORMAL, w - 45 - p.textWidth(model.wallLabel))
       p.textAlign(p.RIGHT, p.CENTER)
       text(model.wallLabel, x + w - 15, y + 47, 11, colors.timeline)
       p.textAlign(p.LEFT, p.CENTER)
@@ -258,6 +253,10 @@ export function mountTaskDetail(host, getModel) {
       box(x, y, w, h)
       const top = y + (h - 88) / 2
       const scale = Math.max(1, ...model.metrics.map(({ seconds }) => seconds ?? 0))
+      p.textSize(14)
+      p.textStyle(p.NORMAL)
+      const labelWidth = Math.max(66, ...model.metrics.map(({ value }) => p.textWidth(value) + 8))
+      const barWidth = Math.max(0, w - 57 - labelWidth)
       model.metrics.forEach((metric, index) => {
         const yy = top + index * 44
         const mid = yy + 22
@@ -265,7 +264,6 @@ export function mountTaskDetail(host, getModel) {
         if (contains(target)) box(target.x, yy, target.w, target.h, colors.hover, null)
         if (index) box(target.x, yy, target.w, 1, colors.line, null)
         drawDetailIcon(p, index ? 'bot' : 'clock', x + 23, mid, 20, colors.text)
-        const barWidth = w - 123
         if (Number.isFinite(metric.seconds)) {
           box(x + 43, mid - 4, barWidth, 8, colors.track, null)
           box(x + 43, mid - 4, barWidth * metric.seconds / scale, 8, index ? colors.muted : colors.text, null)
@@ -277,76 +275,91 @@ export function mountTaskDetail(host, getModel) {
       })
     }
 
-    function rows(items, x, y, w, height, draw = true) {
-      let cursor = x
-      for (const item of items) {
-        p.textSize(13)
-        p.textStyle(p.NORMAL)
-        const width = Math.min(w, Math.max(72, p.textWidth(item.label) + 20))
-        if (cursor > x && cursor + width > x + w) { cursor = x; y += height + 8 }
-        if (draw) button(item, cursor, y, width, height)
-        cursor += width + 12
+    function requestControl(item, x, y, w, h) {
+      const target = region({ id: item.id, click: !!item.id && !item.disabled }, x, y, w, h)
+      p.push()
+      if (item.disabled) p.drawingContext.globalAlpha = .45
+      const ink = item.selected ? inbox.base : inbox.ink
+      const accent = item.id === 'reply-confirm' || target.click && contains(target)
+      box(x, y, w, h, item.selected ? inbox.ink : inbox.control, accent ? inbox.ink : inbox.border, 3)
+      if (item.icon) {
+        drawDetailIcon(p, `request-${item.icon}`, x + w / 2, y + h / 2, 21, item.sender ? inbox.focus : ink)
+      } else {
+        box(x + 12, y + (h - 10) / 2, 10, 10, item.selected ? ink : null, ink)
+        item.lines.forEach((line, index) => {
+          text(line, x + 32, y + h / 2 + (index - (item.lines.length - 1) / 2) * 20, 15, ink)
+        })
       }
-      return items.length ? y + height : y
+      p.pop()
+      if (item.id && model.focused.current === item.id) {
+        box(x - 3, y - 3, w + 6, h + 6, null, inbox.focus, 5)
+      }
     }
 
     function response(x, y, w, draw) {
-      const pad = 16
-      const px = x + pad
-      const inner = w - 2 * pad
       if (model.request) {
-        const { question, needsTitle, reason, actions, inputLabel } = model.request
-        if (needsTitle) {
-          const lines = wrap(reason, inner, 15)
-          const height = 47 + lines.length * 20
-          if (draw) {
-            box(x, y, w, height, colors.panel, null, 4)
-            box(x, y, 3, height, colors.attention, null, 2)
-            text(needsTitle, px, y + 23, 16, colors.attention, p.BOLD)
-            lines.forEach((line, index) => text(line, px, y + 47 + index * 20, 15))
+        const { question, sender, switchable, actions, custom, canWrite, confirmDisabled, pending, sent } = model.request
+        const size = Math.min(w, 555)
+        const left = x + (w - size) / 2
+        const px = left + 19
+        const route = px + 43
+        const right = left + size - 19
+        const prompt = wrap(question, right - px - 56, 17)
+        const titleHeight = Math.max(44, prompt.length * 23)
+        const start = y + 19 + titleHeight + 14
+        let next = start
+        const rows = actions.map((item) => {
+          const lines = wrap(item.label, right - route - 44, 15)
+          const h = Math.max(44, lines.length * 20 + 16)
+          const row = { ...item, lines, y: next, h }
+          next += h + 6
+          return row
+        })
+        if (rows.length) next -= 6
+        const fieldY = next + 10
+        const fieldHeight = custom ? model.inputHeight() : 0
+        const footer = (custom ? fieldY + fieldHeight : next) + 15
+        const end = footer + 44 + 19
+        if (draw) {
+          box(left, y, size, end - y, inbox.base, inbox.border, 8)
+          requestControl({ icon: sender, sender: true, id: switchable ? 'reply-sender' : null },
+            px, y + 19 + (titleHeight - 44) / 2, 44, 44)
+          prompt.forEach((line, index) => text(line, px + 56,
+            y + 19 + titleHeight / 2 + (index - (prompt.length - 1) / 2) * 23, 17, inbox.ink))
+          const last = rows.at(-1)
+          if (last) {
+            p.stroke(inbox.border)
+            p.strokeWeight(1)
+            p.line(px + 10, start, px + 10, last.y + last.h / 2)
           }
-          y += height + 8
-        }
-
-        if (question) {
-          const title = wrap(question, inner, 16, p.BOLD)
-          const choices = actions.filter((item) => item.choice !== undefined)
-          const controls = y + 24 + title.length * 23
-          const end = rows(choices, px, controls, inner, 32, false) + 12
-          if (draw) {
-            box(x, y, w, end - y, colors.panel, null, 4)
-            title.forEach((line, index) => text(line, px, y + 23 + index * 23, 16, colors.text, p.BOLD))
-            rows(choices, px, controls, inner, 32)
+          for (const row of rows) {
+            const middle = row.y + row.h / 2
+            p.stroke(row.selected ? inbox.ink : inbox.border)
+            p.strokeWeight(row.selected ? 2 : 1)
+            p.line(px + 10, middle, px + 36, middle)
+            box(px + 33, middle - 3, 6, 6, row.selected ? inbox.ink : inbox.base, row.selected ? inbox.ink : inbox.border)
+            requestControl(row, route, row.y, right - route, row.h)
           }
-          y = end + 8
-        }
-
-        if (inputLabel) {
-          const replies = actions.filter((item) => item.choice === undefined)
-          const fieldHeight = model.inputHeight()
-          const controls = y + 51 + fieldHeight
-          const end = rows(replies, px, controls, inner, 32, false) + 12
-          if (draw) {
-            box(x, y, w, end - y, colors.panel, null, 4)
-            text(inputLabel, px, y + 23, 15)
-            const field = region({ id: 'reply-input' }, px, y + 43, inner, fieldHeight)
-            box(field.x, field.y, field.w, field.h, colors.page, colors.border, 4)
+          if (custom) {
+            const field = region({ id: 'reply-input' }, route, fieldY, right - route, fieldHeight)
+            box(field.x, field.y, field.w, field.h, inbox.control, inbox.border, 3)
             if (model.focused.current === field.id) outline(field)
             model.positionInput(field)
-            rows(replies, px, controls, inner, 32)
           }
-          y = end + 8
+          requestControl({ id: 'reply-custom', icon: 'custom', disabled: !canWrite || pending || sent }, route, footer, 49, 44)
+          requestControl({ id: 'reply-confirm', icon: sent ? 'sent' : 'confirm', disabled: confirmDisabled }, right - 49, footer, 49, 44)
         }
+        y = end
       }
 
-      if (model.notice) {
-        const lines = wrap(model.notice, w, 15)
-        if (draw) lines.forEach((line, index) => text(line, x, y + 10 + index * 20, 15))
-        y += lines.length * 20
-      }
       if (model.clear) {
         if (draw) drawStatus(p, 'No pending request', x + w / 2, y + 53, 70, false, colors.text)
         y += 104
+      }
+      if (model.notice && (model.error || !model.request && !model.clear)) {
+        const lines = wrap(model.notice, w, 15)
+        if (draw) lines.forEach((line, index) => text(line, x, y + 10 + index * 20, 15))
+        y += lines.length * 20
       }
       return y
     }

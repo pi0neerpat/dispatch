@@ -1,5 +1,6 @@
 import { Router } from 'express'
-import { realpath } from 'node:fs/promises'
+import { glob, realpath } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { readInboxKey } from './inbox.js'
 import { buildWorkflowSre, readJsonFile, readJsonlTail, readTaskDetail } from './observability.js'
@@ -53,7 +54,7 @@ function taskSpecUrl(task, origin) {
   return null
 }
 
-async function recordedUsage(config, { task, sessionEvents, results, repo_key, task_id }) {
+async function recordedUsage(config, { task, sessionEvents, results, repo_key, task_id }, rollouts) {
   const sessions = new Map(sessionEvents.map((event) => [event.session_id, event]))
   if (sessionId(task.session?.id) && !sessions.has(task.session.id)) {
     sessions.set(task.session.id, { ...task.session, at: task.session.started_at })
@@ -67,7 +68,7 @@ async function recordedUsage(config, { task, sessionEvents, results, repo_key, t
     const id = result.session_id ?? result.file.replace(/\.json$/, '')
     if (sessions.has(id) && (result.usage || Number.isFinite(result.total_cost_usd))) reports.set(id, result)
   }
-  const nativeUsage = nativeUsageReader(config, task)
+  const nativeUsage = nativeUsageReader(config, task, rollouts)
   const matched = await Promise.all([...sessions].map(async ([id, session]) => ({
     id,
     report: reports.get(id),
@@ -119,10 +120,14 @@ async function recordedUsage(config, { task, sessionEvents, results, repo_key, t
   return totals
 }
 
-function taskTelemetry(task, events) {
+function taskTelemetry({ task, events, sessionEvents, results }) {
   const created = timestamp(task.timestamps?.created)
   const open = new Map()
   const sessions = []
+  const modelName = (value) => typeof value === 'string' && value ? value : null
+  const models = new Map(results.filter(({ session_id, model }) => session_id && modelName(model))
+    .map(({ session_id, model }) => [session_id, model]))
+  if (task.session?.id && modelName(task.session.model)) models.set(task.session.id, task.session.model)
   for (const event of events) {
     if (!['session_start', 'session_end'].includes(event.type)) continue
     const id = typeof event.session_id === 'string' ? event.session_id : null
@@ -133,7 +138,7 @@ function taskTelemetry(task, events) {
         startAt: at,
         endAt: null,
         seconds: null,
-        model: typeof event.model === 'string' && event.model ? event.model : null,
+        model: modelName(event.model) ?? models.get(id) ?? null,
         harness: typeof event.harness === 'string' && event.harness ? event.harness : null,
         active: false,
       }
@@ -162,16 +167,12 @@ function taskTelemetry(task, events) {
       session.seconds = Math.max(0, Math.floor((now - timestamp(session.startAt)) / 1000))
     }
   }
-  const workflowSessions = activeSessions.filter((session) => !srePhases.has(session.phase))
-  const current = workflowSessions.slice().reverse().find((session) =>
-    session.active && session.model && session.phase === task.step) ||
-    workflowSessions.slice().reverse().find((session) => session.active && session.model)
-  const taskSession = task.state === 'active' && task.session?.ended !== true &&
-    !srePhases.has(task.step) &&
-    task.session?.step === task.step && typeof task.session?.model === 'string' && task.session.model
-    ? { name: task.session.model, harness: task.session.harness || null }
-    : null
-  const model = current ? { name: current.model, harness: current.harness } : taskSession
+  const workflowSessions = sessions.filter(({ phase, model }) => model && !srePhases.has(phase))
+  const current = workflowSessions.findLast(({ active, phase }) => active && phase === task.step) ||
+    workflowSessions.findLast(({ active }) => active)
+  const recent = current || (modelName(task.session?.model) && !srePhases.has(task.session.step) ? task.session : null) ||
+    workflowSessions.at(-1) || sessionEvents.findLast(({ phase, model }) => modelName(model) && !srePhases.has(phase))
+  const model = recent ? { name: recent.model, harness: recent.harness || null } : null
   const finalTransition = events.findLast((event) => ['transition', 'v2_state'].includes(event.type) &&
     terminalStates.has(event.to) && timestamp(event.at) !== null)
   const wallEnd = terminalStates.has(task.state)
@@ -255,6 +256,50 @@ async function readDetail(config, { repo, taskId }, includeSessionUsage = false)
   return detail
 }
 
+async function workflowCostAverage(config) {
+  const workflows = resolve(config.cwfStateRoot, 'workflows')
+  const paths = await Array.fromAsync(glob('*/*/task.json', { cwd: workflows }))
+  const tasks = paths.values()
+  const rollouts = new Map()
+  // Receipts only caches finished workflows in the default cwf store.
+  const receipts = workflows === resolve(homedir(), '.local/state/clauffice/workflows')
+    ? await readJsonFile(resolve(homedir(), 'Library/Caches/vibe-proof.json'), 1_048_576)
+    : null
+  const uniqueIds = new Map()
+  for (const path of paths) {
+    const [, id] = path.split(sep)
+    uniqueIds.set(id, !uniqueIds.has(id))
+  }
+  let count = 0
+  let total = 0
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for await (const path of tasks) {
+      const [repo, taskId] = path.split(sep)
+      const cached = uniqueIds.get(taskId) ? receipts?.[taskId]?.cost : null
+      if (Number.isFinite(cached) && cached >= 0) {
+        const task = await readJsonFile(resolve(workflows, path))
+        if (task?.repo_key === repo && task.task_id === taskId && task.worktree &&
+          (task.state === 'done' || task.state === 'terminal' && ['done', 'merged'].includes(task.outcome))) {
+          count++
+          total += cached
+          continue
+        }
+      }
+      const detail = await readDetail(config, { repo, taskId }, true).catch((error) => {
+        if (error.status === 404) return null
+        throw error
+      })
+      if (!detail) continue
+      const { costUsd } = await recordedUsage(config, detail, rollouts)
+      if (!Number.isFinite(costUsd)) continue
+      total += costUsd
+      count++
+    }
+  }))
+  // Receipts averages one total per feature. Include any cwf state with a recorded cost.
+  return { averageCostUsd: count ? total / count : null, workflowCount: count }
+}
+
 function cliActions(task) {
   const eligible = []
   const canResume = task.engine === 'v2' ? task.state === 'paused' && typeof task.pause_reason === 'string' &&
@@ -300,12 +345,27 @@ async function inboxItems(config, task) {
     typeof item.id === 'string' && !duplicates.has(item.id))
 }
 
-const decisionItem = (items) => items.find((item) => item.lane === 'decide' && typeof item.question === 'string' &&
+const decisionItems = (items) => items.filter((item) => item.lane === 'decide' && typeof item.question === 'string' &&
   Array.isArray(item.options) && item.options.every((option) => typeof option === 'string') && item.options.length)
 const reviewItem = (items) => items.find((item) => item.lane === 'review' && item.condition === 'product_review')
 
 export function router(config) {
+  let average
+  let averageExpiresAt = 0
   return Router()
+    .get('/overseer/workflow-cost-average', route(async (_req, res) => {
+      if (!average || Date.now() >= averageExpiresAt) {
+        averageExpiresAt = Infinity
+        average = workflowCostAverage(config).then((result) => {
+          averageExpiresAt = Date.now() + 60_000
+          return result
+        }, (error) => {
+          average = undefined
+          throw error
+        })
+      }
+      res.set('Cache-Control', 'no-store').json(await average)
+    }))
     .get('/overseer/tasks/:repo/:taskId', route(async (req, res) => {
       const detail = await readDetail(config, req.params, true)
       const { task } = detail
@@ -314,28 +374,31 @@ export function router(config) {
         needsInbox(task) ? inboxItems(config, task).catch(() => null) : [],
         recordedUsage(config, detail),
       ])
-      const decision = decisionItem(items ?? [])
+      const prompts = decisionItems(items ?? []).map(({ id, question, options, since, condition, sender }) => ({
+        id, question, options, since, sender: sender === 'sre' || condition === 'blocked' ? 'sre' : 'overseer',
+      }))
       const eligible = cliActions(task)
-      if (decision) eligible.push('reply')
+      if (prompts.length) eligible.push('reply')
       if (reviewItem(items ?? [])) eligible.push('feedback')
-      const prompt = decision ? { question: decision.question, options: decision.options, since: decision.since } :
-        task.state === 'paused' && task.escalation?.question ? { question: task.escalation.question, options: [] } : null
+      const prompt = prompts[0] ?? (task.state === 'paused' && task.escalation?.question
+        ? { question: task.escalation.question, options: [], sender: 'sre' } : null)
       res.set('Cache-Control', 'no-store').json({
         task: {
           task_id: task.task_id, state: task.state, step: task.step, outcome: task.outcome, timestamps: task.timestamps,
           reviewFix: Boolean(task.product_feedback || task.last_review?.status === 'NEEDS_WORK'),
         },
-        telemetry: { ...taskTelemetry(task, detail.events), usage },
+        telemetry: { ...taskTelemetry(detail), usage },
         events: detail.events.slice(-12),
         sreHistory: readSreHistory(detail),
         overseerHistory,
         actions: eligible,
         prompt,
+        prompts,
         inboxUnavailable: items === null,
       })
     }))
     .post('/overseer/tasks/:repo/:taskId/actions', route(async (req, res) => {
-      const { action, message = '', choice, since } = req.body ?? {}
+      const { action, message = '', choice, since, itemId } = req.body ?? {}
       if (!actions.includes(action)) throw httpError(400, 'Unsupported action')
       if (typeof message !== 'string' || message.includes('\0') || Buffer.byteLength(message) > 8_192) {
         throw httpError(400, 'Enter a message of up to 8 KiB')
@@ -347,7 +410,8 @@ export function router(config) {
         if (!needsInbox(task)) throw httpError(409, 'Workflow no longer needs a response')
         const items = await inboxItems(config, task)
         if (action === 'reply') {
-          const item = decisionItem(items)
+          const decisions = decisionItems(items)
+          const item = itemId === undefined ? decisions[0] : decisions.find(({ id }) => id === itemId)
           if (!item || item.since !== since || !item.options.includes(choice)) throw httpError(409, 'Decision is no longer available')
           return res.json(await inbox(config, '/api/decide', { item_id: item.id, choice }))
         }

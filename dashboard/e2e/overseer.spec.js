@@ -36,8 +36,11 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   dispatch.setTaskUsage(repo_key, task_id, 'verify-1', { usage: { total_tokens: 1234 }, total_cost_usd: 0.42 })
   const since = at(-5)
   const { writes } = dispatch.setInbox([{
-    id: 'workflow:blocked', task_id, repo_key, lane: 'decide', since,
+    id: 'workflow:blocked', task_id, repo_key, lane: 'decide', condition: 'blocked', since,
     question: 'What should cwf do?', options: ['Inspect checks', 'Retry checks'],
+  }, {
+    id: 'workflow:review', task_id, repo_key, lane: 'decide', since,
+    question: 'What should review cover?', options: ['Review the whole change', 'Defer review'],
   }])
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(dispatch.url)
@@ -75,7 +78,12 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   const response = detail.getByRole('region', { name: 'Operator response' })
   const choice = response.getByRole('button', { name: 'Inspect checks' })
   const input = response.getByRole('textbox', { name: 'Message' })
+  const confirm = response.getByRole('button', { name: 'Confirm response' })
+  await response.getByRole('button', { name: 'SRE request. Switch to Overseer' }).press('Enter')
+  await expect(response.getByRole('button', { name: 'Defer review' })).toBeEnabled()
+  await response.getByRole('button', { name: 'Overseer request. Switch to SRE' }).press('Enter')
   await expect(choice).toBeEnabled()
+  await expect(confirm).toBeDisabled()
   await expect(response.getByRole('button', { name: 'Retry checks' })).toBeEnabled()
   const recent = detail.getByRole('region', { name: 'Recent events' })
   await recent.getByRole('button').press('Enter')
@@ -100,16 +108,16 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   expect(writes).toEqual([])
   const desktopViewport = page.viewportSize()
   await page.setViewportSize({ width: 360, height: 700 })
-  await input.focus()
+  await response.getByRole('button', { name: 'Open custom response' }).press('Enter')
   await expect(input).toBeFocused()
   await expect(input).toBeInViewport()
   expect(await detail.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
   await input.fill('Test message')
-  page.once('dialog', (dialog) => dialog.dismiss())
   await choice.press('Enter')
+  await expect(choice).toHaveAttribute('aria-pressed', 'true')
+  await expect(input).toHaveCount(0)
   expect(writes).toEqual([])
-  page.once('dialog', (dialog) => dialog.accept())
-  await choice.press('Enter')
+  await confirm.press('Enter')
   await expect(detail.getByRole('status')).toHaveText('Sent to cwf.', { timeout: 30_000 })
   expect(writes).toEqual([{ url: '/api/decide', body: { item_id: 'workflow:blocked', choice: 'Inspect checks' } }])
   writeFileSync(join(dir, 'task.json'), JSON.stringify({ engine: 'v2', repo_key, task_id, state: 'active', step: 'verify' }))

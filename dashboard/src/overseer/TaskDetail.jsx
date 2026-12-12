@@ -4,15 +4,9 @@ import { api } from '../lib/api.js'
 import { snapshotKey } from './OverseerChat.jsx'
 import { detailStatus, phases, taskState } from './taskState.js'
 import { mountTaskDetail } from './taskDetailCanvas.js'
+import { duration } from './duration.js'
 
 const readable = (value) => typeof value === 'string' ? value.replaceAll('_', ' ') : ''
-const duration = (seconds) => {
-  if (!Number.isFinite(seconds)) return 'Unknown'
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.floor(seconds / 60) % 60
-  const remaining = String(Math.floor(seconds) % 60).padStart(2, '0')
-  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${remaining}` : `${minutes}:${remaining}`
-}
 const eventTime = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 const tokenCount = new Intl.NumberFormat()
 const usd = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' })
@@ -55,7 +49,8 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
   const focused = useRef(null)
   const sketch = useRef(null)
   const scene = useRef(null)
-  const [message, setMessage] = useState('')
+  const [drafts, setDrafts] = useState({})
+  const [activePrompt, setActivePrompt] = useState(null)
   const [openTip, setOpenTip] = useState(null)
   const [openHistory, setOpenHistory] = useState({})
   const [summaryOpen, setSummaryOpen] = useState(false)
@@ -63,10 +58,16 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
   const queryKey = ['overseer-task', task.repo_key, task.task_id]
   const client = useQueryClient()
   const query = useQuery({ queryKey, queryFn: ({ signal }) => api(path, { signal }), refetchInterval: 3_000, retry: false })
+  const average = useQuery({
+    queryKey: ['overseer-workflow-cost-average'],
+    queryFn: ({ signal }) => api('/overseer/workflow-cost-average', { signal }),
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+  })
   const mutation = useMutation({
-    mutationFn: (body) => api(`${path}/actions`, { method: 'POST', body }),
-    onSuccess: () => {
-      setMessage('')
+    mutationFn: ({ key, ...body }) => api(`${path}/actions`, { method: 'POST', body }),
+    onSuccess: (_result, { key }) => {
+      setDrafts((values) => ({ ...values, [key]: { ...values[key], sent: true } }))
       void client.invalidateQueries({ queryKey: snapshotKey })
       return client.invalidateQueries({ queryKey })
     },
@@ -80,7 +81,7 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
   const { tokens, costUsd, costEstimated, series = [] } = telemetry?.usage ?? {}
   const timeline = telemetry?.sessions ?? []
   const costCheckpoints = costByPhase(series, timeline)
-  const meanCost = costCheckpoints.reduce((sum, point) => sum + point.costUsd, 0) / costCheckpoints.length
+  const meanCost = average.data?.averageCostUsd
   const usageLabel = [Number.isFinite(tokens) && `${tokenCount.format(tokens)} tokens`,
     Number.isFinite(costUsd) && `${usd.format(costUsd)} ${costEstimated ? 'estimated cost' : 'reported cost'}`].filter(Boolean).join(' · ') ||
     (query.isError ? 'Usage unavailable' : detail ? 'No recorded usage' : 'Loading usage…')
@@ -104,22 +105,35 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
     { id: 'spec', icon: 'spec', accessible: 'Open spec', tip: 'Spec', href: telemetry?.specUrl },
     { id: 'pr', icon: 'github', accessible: 'Open pull request', tip: 'GitHub pull request', href: telemetry?.prUrl || fallback },
   ].filter(({ href }) => href)
+  const prompts = detail?.prompts ?? []
+  const prompt = prompts.find(({ id }) => id === activePrompt) ?? prompts[0] ?? detail?.prompt
+  const nextPrompt = prompts.length > 1 ? prompts[(prompts.indexOf(prompt) + 1) % prompts.length] : null
   const textActions = (detail?.actions ?? []).filter((action) => action !== 'reply')
-  const choices = detail?.actions?.includes('reply') ? detail.prompt?.options ?? [] : []
+  const choices = detail?.actions?.includes('reply') ? prompt?.options ?? [] : []
+  const requestKey = JSON.stringify([prompt?.id, prompt?.since, prompt?.question, choices, textActions])
+  const currentDraft = drafts[requestKey]
+  const setDraft = (value) => setDrafts((values) => ({ ...values, [requestKey]: value }))
+  const message = currentDraft?.message ?? ''
+  const custom = currentDraft?.custom === true
+  const sent = currentDraft?.sent === true
+  const busy = sent || mutation.isPending
   const requestActions = [
-    ...choices.map((choice, index) => ({ id: `reply-${index}`, label: choice, disabled: mutation.isPending, choice })),
-    ...textActions.map((action) => ({ id: action, label: labels[action],
-      disabled: mutation.isPending || (action !== 'resume' && !message.trim()) })),
+    ...choices.map((choice, index) => ({ id: `reply-${index}`, label: choice, disabled: busy, choice })),
+    ...(choices.length ? [] : textActions.map((action) => ({ id: action, label: labels[action], disabled: busy }))),
   ]
+  const selected = requestActions.find(({ id }) => id === currentDraft?.id)
+  const customAction = textActions.includes(selected?.id) ? selected.id : textActions[0]
+  const confirmDisabled = busy || (custom ? !message.trim() : !selected ||
+    (selected.choice === undefined && selected.id !== 'resume'))
   const needsAttention = ['alert', 'review'].includes(task.needs?.level)
   const needsTitle = task.needs?.level === 'review' ? 'Review needed' : 'Attention needed'
   const responseLabel = textActions.includes('feedback') ? 'Review feedback' : 'Message'
-  const request = detail?.prompt || requestActions.length > 0 || needsAttention ? {
-    question: detail?.prompt?.question,
-    needsTitle: needsAttention ? needsTitle : '',
-    reason: needsAttention ? readable(task.needs.reason) || 'Check the latest workflow events.' : '',
-    actions: requestActions,
-    inputLabel: textActions.length ? responseLabel : '',
+  const request = prompt || requestActions.length ? {
+    question: prompt?.question || (needsAttention ? readable(task.needs.reason) || needsTitle : ''),
+    sender: (prompt?.sender ? prompt.sender === 'sre' : state.sre) ? 'activity' : 'eye',
+    switchable: !!nextPrompt && !mutation.isPending,
+    actions: requestActions.map((action) => ({ ...action, selected: !custom && selected?.id === action.id })),
+    custom, canWrite: !!customAction, confirmDisabled, pending: mutation.isPending, sent,
   } : null
   const clear = !!detail && !detail.inboxUnavailable && !request
   const inputStatus = mutation.isPending ? 'Sending to cwf…' : mutation.isSuccess ? 'Sent to cwf.' : ''
@@ -129,9 +143,9 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
     id, label, open: !!openHistory[id], rows: historyRows(detail[id] ?? []),
   })) : []
   const summary = {
-    label: detail?.prompt?.question || (needsAttention ? readable(task.needs.reason) || needsTitle :
+    label: prompt?.question || (needsAttention ? readable(task.needs.reason) || needsTitle :
       detail?.inboxUnavailable ? 'cwf Inbox is unavailable' : 'No pending request'),
-    options: detail?.prompt?.options ?? [],
+    options: prompt?.options ?? [],
     open: summaryOpen,
   }
 
@@ -143,17 +157,25 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
     if (id === 'request-summary') return setSummaryOpen((open) => !open)
     if (history.some((item) => item.id === id)) return setOpenHistory((open) => ({ ...open, [id]: !open[id] }))
     if ([...signals, ...metrics].some((item) => item.id === id)) return setOpenTip((open) => open === id ? null : id)
+    if (id === 'reply-sender' && request?.switchable) return setActivePrompt(nextPrompt.id)
+    if (id === 'reply-custom' && customAction && !busy) {
+      return setDraft({ id: selected?.id, message, custom: !custom })
+    }
+    if (id === 'reply-confirm' && !confirmDisabled) {
+      if (custom) return mutation.mutate({ key: requestKey, action: customAction, message })
+      if (selected.choice === undefined) return mutation.mutate({ key: requestKey, action: selected.id })
+      return mutation.mutate({ key: requestKey, action: 'reply', choice: selected.choice, since: prompt.since, itemId: prompt.id })
+    }
     const action = requestActions.find((item) => item.id === id)
     if (!action || action.disabled) return
-    if (action.choice !== undefined) {
-      if (window.confirm(`Submit this decision to cwf?\n\n${action.choice}`)) mutation.mutate({ action: 'reply', choice: action.choice, since: detail.prompt.since })
-    } else mutation.mutate({ action: id, message })
+    const write = action.choice === undefined && id !== 'resume'
+    setDraft({ id: !write && selected?.id === id && !custom ? null : id, message, custom: write })
   }
 
   scene.current = { title: task.name, repo: task.repo || task.repo_key, ...state, status, expandedStatus,
-    signals, links, metrics, usageLabel, costCheckpoints, timeline, wallSeconds: telemetry?.wallSeconds,
-    history, summary, openTip, request, clear, notice, perform, focused, wallLabel: metrics[0].value,
-    inputHeight: () => input.current?.offsetHeight || 58,
+    signals, links, metrics, usageLabel, costCheckpoints, meanCost, timeline, wallSeconds: telemetry?.wallSeconds,
+    history, summary, openTip, request, clear, notice, error: mutation.isError || query.isError, perform, focused, wallLabel: metrics[0].value,
+    inputHeight: () => input.current?.offsetHeight || 52,
     positionInput: (rect) => {
       if (input.current && rect) {
         const { x, y, w } = rect
@@ -166,11 +188,12 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
     return () => { sketch.current.remove(); sketch.current = null }
   }, [])
   useLayoutEffect(() => { sketch.current?.redraw() })
-  const hasInput = !!request?.inputLabel
+  const hasInput = !!request?.custom
   useLayoutEffect(() => {
     if (!hasInput) return
     const observer = new ResizeObserver(() => sketch.current?.redraw())
     observer.observe(input.current)
+    input.current.focus()
     return () => observer.disconnect()
   }, [hasInput])
   const focus = (id) => ({
@@ -220,11 +243,11 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
         </ol>
         {telemetry?.sessions?.length > 0 && <ol aria-label="Actual phase sessions in order">
           {telemetry.sessions.map((session, index) =>
-            <li key={index}>{readable(session.phase)} · {session.active ? 'Active' : duration(session.seconds)}</li>)}
+            <li key={index}>{readable(session.phase)} · {session.active ? 'Active' : duration(session.seconds)}{session.model ? ` · ${session.model}` : ''}</li>)}
         </ol>}
         <p data-testid="task-usage">{usageLabel}</p>
         {!!costCheckpoints.length && <>
-          <p>Mean cumulative cost {usd.format(meanCost)} across {costCheckpoints.length} phase checkpoints.</p>
+          {Number.isFinite(meanCost) && <p>Average workflow cost {usd.format(meanCost)}.</p>}
           <ol aria-label="Cumulative cost over time">
             {costCheckpoints.map((point, index) => <li key={index}>
               {point.phase && `${readable(point.phase)} · `}
@@ -245,19 +268,27 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
       </div>
       <section aria-label="Operator response">
         <div className="overseer-detail-mirror">
-          {request?.needsTitle && <><h3>{request.needsTitle}</h3><p>{request.reason}</p></>}
           {request?.question && <h3 aria-live="polite">{request.question}</h3>}
           {clear && <span role="img" aria-label="No pending request" />}
-          {requestActions.filter(({ choice }) => choice !== undefined).map(({ id, label, disabled }) =>
-            <button key={id} type="button" disabled={disabled}
+          {request && (nextPrompt ? <button type="button" disabled={!request.switchable}
+            aria-label={`${request.sender === 'activity' ? 'SRE' : 'Overseer'} request. Switch to ${nextPrompt.sender === 'sre' ? 'SRE' : 'Overseer'}`}
+            onClick={() => perform('reply-sender')} {...focus('reply-sender')} /> :
+            <span role="img" aria-label={request.sender === 'activity' ? 'SRE request' : 'Overseer request'} />)}
+          {request?.actions.map(({ id, label, disabled, selected }) =>
+            <button key={id} type="button" disabled={disabled} aria-pressed={selected}
               onClick={() => perform(id)} {...focus(id)}>{label}</button>)}
+          {request && <button type="button" aria-expanded={custom} disabled={!request.canWrite || busy}
+            onClick={() => perform('reply-custom')} {...focus('reply-custom')}>
+            {custom ? 'Close custom response' : 'Open custom response'}
+          </button>}
         </div>
-        {request?.inputLabel && <textarea ref={input} className="overseer-detail-input" aria-label={responseLabel}
-          rows={2} value={message} onChange={(event) => setMessage(event.target.value)} maxLength={2000} disabled={mutation.isPending}
+        {hasInput && <textarea ref={input} className="overseer-detail-input" aria-label={responseLabel}
+          rows={2} value={message} onChange={(event) => setDraft({ ...currentDraft, message: event.target.value })}
+          maxLength={2000} disabled={busy}
           {...focus('reply-input')} />}
         <div className="overseer-detail-mirror">
-          {requestActions.filter(({ choice }) => choice === undefined).map(({ id, label, disabled }) =>
-            <button key={id} type="button" disabled={disabled} onClick={() => perform(id)} {...focus(id)}>{label}</button>)}
+          {request && <button type="button" disabled={confirmDisabled}
+            onClick={() => perform('reply-confirm')} {...focus('reply-confirm')}>Confirm response</button>}
           <p role={mutation.isError || query.isError ? 'alert' : 'status'}>{notice}</p>
         </div>
       </section>

@@ -126,8 +126,7 @@ async function listRollouts(root, days, pattern = '*.jsonl') {
   return rollouts
 }
 
-export function nativeUsageReader(config, task) {
-  const rollouts = new Map()
+export function nativeUsageReader(config, task, rollouts = new Map()) {
   const checkouts = [task.worktree, task.primary_checkout].filter(absolute).map((path) => resolve(path))
   return async (id, session) => {
     const { harness, model } = session
