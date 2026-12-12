@@ -74,6 +74,7 @@ export function mountOrb(P5, node, scene, onReturn, onUnavailable) {
   let lastFrameAt
   let rotation = [-0.2, 0]
   let zoom
+  let coveredFrame
   let disposed = false
   let rods = new Map()
   const onVisibility = () => {
@@ -255,6 +256,11 @@ export function mountOrb(P5, node, scene, onReturn, onUnavailable) {
         updateDisturbance()
       }
 
+      // Keep the final card geometry ready for return without redrawing behind the opaque detail page.
+      const covered = progress === 1 && !returning ? `${selected}/${p.width}/${p.height}` : null
+      if (covered && covered === coveredFrame) return
+      coveredFrame = covered
+
       const event = reduced ? undefined : disturbance
       const turnProgress = easeBetween(progress, 0, 0.68)
       const [pitch, yaw] = zoom
@@ -265,11 +271,12 @@ export function mountOrb(P5, node, scene, onReturn, onUnavailable) {
       const blink = easeBetween(progress, 0, 0.035) * (1 - easeBetween(progress, 0.035, 0.085))
       const visibility = (1 - 0.88 * blink) * (1 - easeBetween(progress, 0.085, 0.32))
       const expansion = easeBetween(progress, 0.53, 1)
-      p.background(2, 8, 6)
-      p.blendMode(p.ADD)
-      drawCore(sphereScale, pitch, yaw, agentActive, event, reduced)
+      if (!covered) {
+        p.background(2, 8, 6)
+        p.blendMode(p.ADD)
+        drawCore(sphereScale, pitch, yaw, agentActive, event, reduced)
+      }
       root.style.setProperty('--detail-opacity', easeBetween(progress, 0.72, 1))
-      root.style.setProperty('--detail-visibility', progress > 0.72 ? 'visible' : 'hidden')
 
       const leads = []
       const nextRods = new Map()
@@ -352,6 +359,5 @@ export function mountOrb(P5, node, scene, onReturn, onUnavailable) {
     instance.remove()
     gl?.getExtension('WEBGL_lose_context')?.loseContext()
     root.style.removeProperty('--detail-opacity')
-    root.style.removeProperty('--detail-visibility')
   }
 }

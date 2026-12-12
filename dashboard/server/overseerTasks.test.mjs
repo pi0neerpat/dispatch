@@ -197,11 +197,11 @@ test('cockpit counts task rollouts once and estimates unreported costs', async (
   const rollout = async (home, id, cwd, at, total) => {
     const sessions = join(home, 'sessions', '2026', '12', '11')
     await mkdir(sessions, { recursive: true })
-    const entry = (usage) => ({ type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: usage } } })
+    const entry = (seconds, usage) => ({ timestamp: time(seconds), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: usage } } })
     await writeFile(join(sessions, `rollout-2026-12-11T11-00-00-${id}.jsonl`), jsonl([
       { type: 'session_meta', payload: { id, cwd, timestamp: at } },
-      entry({ total_tokens: 1 }),
-      entry(total),
+      entry((Date.parse(at) - Date.parse(time(0))) / 1000 + 5, { total_tokens: 1 }),
+      entry((Date.parse(at) - Date.parse(time(0))) / 1000 + 10, total),
       { type: 'event_msg', payload: { type: 'token_count', info: null } },
     ]) + '{incomplete')
   }
@@ -218,7 +218,7 @@ test('cockpit counts task rollouts once and estimates unreported costs', async (
   const projects = join(config.claudeConfigDir, 'projects')
   const claudeProject = join(projects, config.root.replace(/[^a-z0-9-]/gi, '-'))
   await mkdir(claudeProject, { recursive: true })
-  const assistant = (output_tokens) => ({ type: 'assistant', message: { id: 'msg-1', model: 'claude-opus-5-5',
+  const assistant = (output_tokens) => ({ timestamp: time(120 + output_tokens), type: 'assistant', message: { id: 'msg-1', model: 'claude-opus-5-5',
     usage: { input_tokens: 10, cache_read_input_tokens: 30, cache_creation_input_tokens: 5, output_tokens },
   } })
   await writeFile(join(claudeProject, 'native-review.jsonl'), jsonl([assistant(1), assistant(15)]))
@@ -230,5 +230,10 @@ test('cockpit counts task rollouts once and estimates unreported costs', async (
   const { telemetry: { usage } } = await app.request('/overseer/tasks/repo/task')
   assert.equal(usage.tokens, 120 + 55 + 50 + 60)
   assert.equal(usage.costEstimated, true)
+  assert.deepEqual(usage.series.map(({ timestamp, tokens }) => [timestamp, tokens]), [
+    [time(7), 1], [time(12), 120], [time(60), 175], [time(107), 176], [time(112), 225], [time(135), 285],
+  ])
+  assert.ok(Math.abs(usage.series[2].costUsd - (0.12 + 162 / 1e6)) < 1e-9)
+  assert.ok(Math.abs(usage.series.at(-1).costUsd - usage.costUsd) < 1e-9)
   assert.ok(Math.abs(usage.costUsd - (0.12 + (162 + 50 + 463.75) / 1e6)) < 1e-9)
 })

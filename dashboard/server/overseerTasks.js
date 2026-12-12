@@ -75,12 +75,14 @@ async function recordedUsage(config, { task, sessionEvents, results, repo_key, t
     native: await nativeUsage(id, session),
   })))
   const totals = { tokens: null, costUsd: null, costEstimated: false }
+  const series = []
   const counted = new Set()
   for (const { id, report, session, native } of matched.sort((a, b) => Number(!!b.report) - Number(!!a.report))) {
     const key = native?.id ?? `${session.harness}:${id}`
     if (counted.has(key)) continue
     const reported = priceUsage(report?.usage, session.harness, report?.model ?? session.model)
-    const usage = reported ?? await native?.read()
+    const recorded = reported ? null : await native?.read()
+    const usage = reported ?? recorded?.usage
     const reportedCost = report?.total_cost_usd
     const hasReportedCost = Number.isFinite(reportedCost) && reportedCost >= 0
     if (!usage && !hasReportedCost) continue
@@ -88,6 +90,31 @@ async function recordedUsage(config, { task, sessionEvents, results, repo_key, t
     if (usage) totals.tokens = (totals.tokens ?? 0) + usage.tokens
     totals.costUsd = (totals.costUsd ?? 0) + (hasReportedCost ? reportedCost : usage.costUsd)
     totals.costEstimated ||= !hasReportedCost
+    const fallbackAt = [session.at, task.timestamps?.created].find((at) => timestamp(at) !== null)
+    const reportAt = [report?.timestamp, report?.at, fallbackAt].find((at) => timestamp(at) !== null)
+    let points = recorded?.points ?? []
+    if (points.length && hasReportedCost && usage.costUsd > 0) {
+      points = points.map((point) => ({ ...point, costUsd: point.costUsd * reportedCost / usage.costUsd }))
+    } else if (points.length && hasReportedCost && reportedCost > 0) {
+      points = [...points, { timestamp: reportAt, costUsd: reportedCost, tokens: 0 }]
+    } else if (!points.length) {
+      points = [{ timestamp: reportAt, tokens: usage?.tokens ?? 0, costUsd: hasReportedCost ? reportedCost : usage.costUsd }]
+    }
+    for (const point of points) {
+      const at = timestamp(point.timestamp) ?? timestamp(fallbackAt)
+      if (at !== null) series.push({ ...point, at })
+    }
+  }
+  let tokens = 0
+  let costUsd = 0
+  totals.series = []
+  for (const point of series.sort((a, b) => a.at - b.at)) {
+    tokens += point.tokens
+    costUsd += point.costUsd
+    const timestamp = new Date(point.at).toISOString()
+    const cumulative = { timestamp, tokens, costUsd }
+    if (totals.series.at(-1)?.timestamp === timestamp) totals.series[totals.series.length - 1] = cumulative
+    else totals.series.push(cumulative)
   }
   return totals
 }

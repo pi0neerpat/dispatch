@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import P5 from 'p5'
-import { Button } from '../components/ui/index.jsx'
 import { api } from '../lib/api.js'
 import OverseerChat, { snapshotKey } from '../overseer/OverseerChat.jsx'
 import TaskDetail from '../overseer/TaskDetail.jsx'
@@ -79,12 +78,9 @@ export default function OverseerTab() {
             onClick={() => { restoreFocus.current = item.key; setSelected(item.key) }}><span>{item.name}</span></button>
         })}
       </div>
-      {task && <>
-        <Button ref={close} className="overseer-close" aria-label="Return to workflow overview"
-          onClick={() => setReturning(true)}>×</Button>
-        <TaskDetail task={task} inspecting={inspecting} returning={returning} />
-      </>}
+      {task && <TaskDetail key={task.key} task={task} inspecting={inspecting} returning={returning}
+        closeRef={close} onClose={() => setReturning(true)} />}
     </section>
-    <OverseerChat busy={agentActive} />
+    <OverseerChat busy={agentActive} hidden={!!task} />
   </div>
 }

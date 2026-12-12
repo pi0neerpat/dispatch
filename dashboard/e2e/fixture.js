@@ -68,6 +68,11 @@ export const test = base.extend({
     const url = `http://127.0.0.1:${server.address().port}`
     try {
       await use({ ...paths, url, setSnapshot: (tasks, cleared = []) => writeFileSync(snapshot, JSON.stringify({ tasks, cleared })),
+        setTaskUsage: (repo, task, session, usage) => {
+          const results = join(paths.cwfStateRoot, 'workflows', repo, task, 'results')
+          mkdirSync(results, { recursive: true })
+          writeFileSync(join(results, `${session}.json`), JSON.stringify({ session_id: session, ...usage }))
+        },
         setInbox: (items) => {
           writeFileSync(join(paths.cwfStateRoot, 'workflows', 'inbox-key'), inboxKey)
           inboxItems = items

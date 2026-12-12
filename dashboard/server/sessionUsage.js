@@ -72,26 +72,36 @@ async function readUsage(file, harness, model) {
     if (!info.isFile()) return null
     const key = `${file}\0${model}`
     const cached = cachedFiles.get(key)
-    if (cached?.mtime === info.mtimeMs && cached.size === info.size) return cached.usage
+    if (cached?.mtime === info.mtimeMs && cached.size === info.size) return cached.result
+
     let usage = null
+    const points = []
     const messages = new Map()
-    for await (const { type, payload, message, uuid } of records(file)) {
+    for await (const { type, payload, message, uuid, timestamp, created_at: createdAt } of records(file)) {
+      const at = timestamp ?? createdAt
       if (harness === 'codex' && type === 'event_msg' && payload?.type === 'token_count') {
-        usage = priceUsage(payload.info?.total_token_usage, harness, model) ?? usage
+        const next = priceUsage(payload.info?.total_token_usage, harness, model)
+        if (!next) continue
+        const tokens = next.tokens - (usage?.tokens ?? 0)
+        const costUsd = next.costUsd - (usage?.costUsd ?? 0)
+        if (tokens || costUsd) points.push({ timestamp: at, tokens, costUsd })
+        usage = next
       }
       if (harness === 'claude' && type === 'assistant' && message?.usage && (message.id || uuid)) {
-        messages.set(message.id || uuid, priceUsage(message.usage, harness, message.model ?? model))
+        messages.set(message.id || uuid, { timestamp: at, usage: priceUsage(message.usage, harness, message.model ?? model) })
       }
     }
-    for (const entry of messages.values()) {
+    for (const { timestamp, usage: entry } of messages.values()) {
       if (!entry) continue
       usage ??= { tokens: 0, costUsd: 0 }
       usage.tokens += entry.tokens
       usage.costUsd += entry.costUsd
+      points.push({ timestamp, ...entry })
     }
+    const result = usage && { usage, points }
     if (cachedFiles.size >= 256) cachedFiles.delete(cachedFiles.keys().next().value)
-    cachedFiles.set(key, { mtime: info.mtimeMs, size: info.size, usage })
-    return usage
+    cachedFiles.set(key, { mtime: info.mtimeMs, size: info.size, result })
+    return result
   } catch { return null }
 }
 

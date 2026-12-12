@@ -17,11 +17,10 @@ export const statusColors = {
   'No pending request': '#a0ada5',
 }
 
-export function drawStatus(p, state, x, y, size = 20, outline = false) {
+export function drawStatus(p, state, x, y, size = 20, outline = false, color = statusColors[state] ?? statusColors.Queued) {
   p.push()
   p.translate(x, y)
   p.scale(size / 20)
-  const color = statusColors[state] ?? statusColors.Queued
   p.stroke(color)
   p.strokeWeight(outline ? 1.25 : 2)
   p.noFill()
