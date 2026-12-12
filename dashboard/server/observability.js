@@ -20,7 +20,7 @@ const within = (root, target) => {
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }
 
-async function readTextCapped(path, maxBytes = 65_536) {
+export async function readTextCapped(path, maxBytes = 65_536) {
   let handle
   try {
     handle = await open(path, 'r')

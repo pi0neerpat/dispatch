@@ -7,9 +7,8 @@ export const statusColors = {
   'Review fix': '#f6bd6d',
   'Blocked': '#f6bd6d',
   'Needs attention': '#ff9784',
-  'Awaiting approval': '#f6bd6d',
-  'SRE active': '#f6bd6d',
   'Inspecting': '#80d9d7',
+  'SRE active': '#f694ed',
   'Cleaning up': '#a0ada5',
   'Complete': '#8fd4a4',
   'Failed': '#ff9784',
@@ -38,11 +37,15 @@ export function drawStatus(p, state, x, y, size = 20, outline = false, color = s
       p.quad(0, -8, 8, 0, 0, 8, -8, 0)
       if (outline) p.point(0, 0)
       break
-    case 'Design audit':
     case 'Inspecting':
+      p.circle(0, 0, 16)
+      p.ellipse(0, 0, 7, 16)
+      p.line(-8, 0, 8, 0)
+      break
+    case 'Design audit':
       p.arc(0, 4, 19, 17, p.PI + .42, p.TWO_PI - .42)
       p.arc(0, -4, 19, 17, .42, p.PI - .42)
-      p.circle(0, 0, state === 'Design audit' ? 5 : 2)
+      p.circle(0, 0, 5)
       break
     case 'Review fix':
     case 'Needs attention':

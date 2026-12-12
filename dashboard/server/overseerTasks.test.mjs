@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { syncBuiltinESMExports } from 'node:module'
@@ -50,6 +50,37 @@ test('cockpit rejects resume for active tasks', async (t) => {
   await taskFixture(config, 'active')
   const app = await serveTest(t, config)
   await app.request('/overseer/tasks/repo/task/actions', 'POST', { action: 'resume', message: 'retry' }, 409)
+})
+
+test('cockpit links an archived local spec without a GitHub revision', async (t) => {
+  const config = fixture(t)
+  const dir = await taskFixture(config, 'terminal')
+  const checkout = config.repos[0].path
+  const worktree = join(config.root, 'removed-worktree')
+  const path = join(checkout, 'plans', 'local spec.md')
+  const task = JSON.parse(await readFile(join(dir, 'task.json'), 'utf8'))
+  Object.assign(task, { worktree, primary_checkout: checkout, github_origin: 'https://github.com/example/repo',
+    spec: { path: join(worktree, 'plans', 'local spec.md') } })
+  await writeFile(join(dir, 'task.json'), JSON.stringify(task))
+  await mkdir(join(checkout, 'plans'))
+  await writeFile(path, '# Local spec\n<script>markup stays inert</script>\n')
+  const app = await serveTest(t, config)
+  const detail = await app.request('/overseer/tasks/repo/task')
+  assert.equal(detail.telemetry.specUrl, '/api/overseer/tasks/repo/task/spec')
+  const spec = await fetch(`${app.url}/overseer/tasks/repo/task/spec`)
+  assert.equal(spec.status, 200)
+  assert.match(spec.headers.get('content-type'), /^text\/plain\b/)
+  assert.equal(await spec.text(), '# Local spec\n<script>markup stays inert</script>\n')
+
+  await writeFile(path, Buffer.alloc(1_048_577))
+  await app.request('/overseer/tasks/repo/task/spec', 'GET', undefined, 404)
+  const outside = join(config.root, 'outside.md')
+  await writeFile(outside, '# Outside checkout')
+  await symlink(outside, join(checkout, 'plans', 'escaped.md'))
+  task.spec.path = join(worktree, 'plans', 'escaped.md')
+  await writeFile(join(dir, 'task.json'), JSON.stringify(task))
+  assert.equal((await app.request('/overseer/tasks/repo/task')).telemetry.specUrl, null)
+  await app.request('/overseer/tasks/repo/task/spec', 'GET', undefined, 404)
 })
 
 test('cockpit nudges legacy workflows through cwf manager and requires a message', async (t) => {

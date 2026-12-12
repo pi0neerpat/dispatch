@@ -1,9 +1,7 @@
-import { __iconNode as activity } from 'lucide-react/dist/esm/icons/activity.js'
 import { __iconNode as bot } from 'lucide-react/dist/esm/icons/bot.js'
 import { __iconNode as clock } from 'lucide-react/dist/esm/icons/clock.js'
 import { __iconNode as cost } from 'lucide-react/dist/esm/icons/circle-dollar-sign.js'
 import { __iconNode as cpu } from 'lucide-react/dist/esm/icons/cpu.js'
-import { __iconNode as eye } from 'lucide-react/dist/esm/icons/eye.js'
 import { __iconNode as github } from 'lucide-react/dist/esm/icons/github.js'
 import { __iconNode as opus } from 'lucide-react/dist/esm/icons/book-open-text.js'
 import { __iconNode as sol } from 'lucide-react/dist/esm/icons/sun.js'
@@ -11,10 +9,10 @@ import { __iconNode as sonnet } from 'lucide-react/dist/esm/icons/file-text.js'
 import { __iconNode as terra } from 'lucide-react/dist/esm/icons/earth.js'
 
 const icons = {
-  activity, bot, clock, cost, cpu, eye, github, opus, sol, sonnet, terra,
+  bot, clock, cost, cpu, github, opus, sol, sonnet, terra,
+  sre: [['path', { d: 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z' }]],
+  overseer: [['circle', { cx: 12, cy: 12, r: 9 }], ['path', { d: 'M3 12h18 M12 3a4 9 0 0 1 0 18a4 9 0 0 1 0-18Z' }]],
   spec: [['path', { d: 'M6 2.6h7.7L18 6.9v14.5H6Z M13.7 2.6v4.3H18 M8.6 11.1h6.8 M8.6 14.6h6.8 M8.6 18h4.3' }]],
-  'request-activity': [['path', { d: 'M2 13h5l3-7 4 12 3-5h5' }]],
-  'request-eye': [['path', { d: 'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12Z' }], ['circle', { cx: 12, cy: 12, r: 2.5 }]],
   'request-custom': [['path', { d: 'M5 16l-1 4 4-1L20 7l-3-3Z M15 6l3 3' }]],
   'request-confirm': [['path', { d: 'M4 12h15m-6-6 6 6-6 6' }]],
   'request-sent': [['path', { d: 'm5 12 5 5 9-10' }]],

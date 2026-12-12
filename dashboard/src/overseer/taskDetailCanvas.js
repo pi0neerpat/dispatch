@@ -14,10 +14,10 @@ const palette = {
   focus: '--overseer-review-focus', fg: '--fg', surface: '--surface', raised: '--raised',
   border: '--border', page: '--bg', idle: '--muted',
   build: '--overseer-phase-build', fix: '--overseer-phase-fix', verify: '--overseer-phase-verify',
-  review: '--overseer-phase-review', audit: '--overseer-phase-audit', sre: '--overseer-phase-sre',
+  review: '--overseer-phase-review', audit: '--overseer-phase-audit', sre: '--overseer-sre',
   cleanup: '--overseer-phase-cleanup', timeline: '--overseer-timeline-label',
-  working: '--overseer-working', attention: '--overseer-attention', inspecting: '--overseer-inspecting',
-  sreInk: '--overseer-sre', done: '--overseer-done', track: '--overseer-line', orbPanel: '--overseer-panel',
+  working: '--overseer-working', attention: '--overseer-attention', approval: '--overseer-approval',
+  inspecting: '--overseer-inspecting', done: '--overseer-done', track: '--overseer-line', orbPanel: '--overseer-panel',
 }
 const phaseColors = {
   build: 'build', implementing: 'build', fixing: 'fix', review_fix: 'fix', verify: 'verify', verifying: 'verify',
@@ -99,10 +99,7 @@ export function mountTaskDetail(host, getModel) {
 
     function header(x, y, w, draw) {
       const size = Math.max(16, Math.min(24, p.width * .04))
-      p.textSize(11)
-      p.textStyle(p.NORMAL)
-      const statusWidth = p.textWidth(model.status) + 22
-      const titleWidth = w - statusWidth - 12
+      const titleWidth = w - 32
       const title = wrap(model.title, titleWidth, size, p.BOLD)
       const repo = wrap(model.repo, titleWidth, 16)
       const titleStep = Math.ceil(size * 1.2)
@@ -115,15 +112,13 @@ export function mountTaskDetail(host, getModel) {
         p.textAlign(p.LEFT, p.CENTER)
         if (model.focused.current === 'close') outline(back)
 
-        const statusX = x + w - statusWidth
-        const statusY = y + height / 2
         p.stroke(colors.line)
         p.line(x, y, x + w, y)
         p.line(x, y + height, x + w, y + height)
         title.forEach((line, index) => text(line, x, y + 8 + titleStep * (index + .5), size, colors.text, p.BOLD))
         repo.forEach((line, index) => text(line, x, y + 12 + titleStep * title.length + 24 * (index + .5), 16, colors.muted))
-        drawStatus(p, model.expandedStatus, statusX + 8, statusY, 14)
-        text(model.status, statusX + 22, statusY, 11)
+        const statusInk = { 'Awaiting approval': colors.approval, 'SRE active': colors.sre }[model.expandedStatus]
+        drawStatus(p, model.expandedStatus, x + w - 12, y + height / 2, 14, false, statusInk)
       }
       return y + height
     }
@@ -131,7 +126,7 @@ export function mountTaskDetail(host, getModel) {
     function icon(item, x, y, w, tipAlign) {
       const target = region({ ...item, click: true, tipAlign }, x, y, w, 40)
       box(x, y, w, 40, contains(target) ? colors.hover : colors.bg)
-      const color = item.active === false ? colors.muted : colors.text
+      const color = item.active === false ? colors.muted : item.id === 'sre' ? colors.sre : colors.text
       const provider = providers[item.provider]
       const center = x + w / 2
       const ctx = p.drawingContext
@@ -166,7 +161,6 @@ export function mountTaskDetail(host, getModel) {
       ...model.timeline.map(({ end, start }) => end ?? start ?? 0), model.costCheckpoints.at(-1)?.elapsed ?? 0)
 
     function chart(x, y, w, h) {
-      box(x, y, w, h)
       const series = model.costCheckpoints
       if (!series.length) {
         drawDetailIcon(p, 'cost', x + 18, y + h / 2, 18, colors.muted)
@@ -225,13 +219,12 @@ export function mountTaskDetail(host, getModel) {
     }
 
     function timeline(x, y, w) {
-      box(x, y, w, 65)
       if (!model.timeline.length) {
         const slot = (w - 20) / phases.length
         phases.forEach((phase, index) => {
           const px = x + 10 + slot * index
           const selected = model.phase === index
-          const ink = model.ink === 'sre' ? colors.sreInk : colors[model.ink]
+          const ink = colors[model.ink]
           drawStatus(p, marks[index], px + 8, y + 32, 16)
           text(phase, px + 20, y + 32, 13, selected ? ink : colors.muted, selected ? p.BOLD : p.NORMAL, slot - 22)
         })
@@ -264,7 +257,6 @@ export function mountTaskDetail(host, getModel) {
     }
 
     function timeComparison(x, y, w, h) {
-      box(x, y, w, h)
       const top = y + (h - 88) / 2
       const scale = Math.max(1, ...model.metrics.flatMap(({ seconds, average }) => [seconds ?? 0, average ?? 0]))
       p.textSize(14)
@@ -311,7 +303,8 @@ export function mountTaskDetail(host, getModel) {
       const accent = item.id === 'reply-confirm' || target.click && contains(target)
       box(x, y, w, h, item.selected ? inbox.ink : inbox.control, accent ? inbox.ink : inbox.border, 3)
       if (item.icon) {
-        drawDetailIcon(p, `request-${item.icon}`, x + w / 2, y + h / 2, 21, item.sender ? inbox.focus : ink)
+        const icon = item.sender ? item.icon : `request-${item.icon}`
+        drawDetailIcon(p, icon, x + w / 2, y + h / 2, 21, icon === 'sre' ? colors.sre : ink)
       } else {
         box(x + 12, y + (h - 10) / 2, 10, 10, item.selected ? ink : null, ink)
         item.lines.forEach((line, index) => {
@@ -349,7 +342,6 @@ export function mountTaskDetail(host, getModel) {
         const footer = (custom ? fieldY + fieldHeight : next) + 15
         const end = footer + 44 + 19
         if (draw) {
-          box(left, y, size, end - y, inbox.base, inbox.border, 8)
           requestControl({ icon: sender, sender: true, id: switchable ? 'reply-sender' : null },
             px, y + 19 + (titleHeight - 44) / 2, 44, 44)
           prompt.forEach((line, index) => text(line, px + 56,
@@ -412,7 +404,6 @@ export function mountTaskDetail(host, getModel) {
       const summaryHeight = disclosure(item, x + 8, y + 8, w - 16, 32, false)
       const height = 16 + summaryHeight + details.length * 16
       if (draw) {
-        box(x, y, w, height)
         disclosure(item, x + 8, y + 8, w - 16, summaryHeight, true)
         details.forEach((line, index) => text(line, x + 24, y + 8 + summaryHeight + index * 16, 11, colors.muted))
       }
@@ -437,7 +428,6 @@ export function mountTaskDetail(host, getModel) {
         const contentHeight = item.open ? (entries.length ? Math.min(304, entriesHeight) : 21) : 0
         const height = 28 + heading + contentHeight
         if (draw) {
-          box(px, py, width, height)
           disclosure(summary, px + 8, py + 14, width - 16, heading, true)
           const start = py + 14 + heading
           if (item.open && !entries.length) text('None recorded', px + 8, start + 10, 14, colors.muted)
@@ -485,8 +475,6 @@ export function mountTaskDetail(host, getModel) {
       if (model.summary) y = requestSummary(x, y, width, draw) + 7
       const signalWidth = Math.round((width - 7) * 2 / 3)
       if (draw) {
-        box(x, y, signalWidth, 58)
-        box(x + signalWidth + 7, y, width - signalWidth - 7, 58)
         iconRow(model.signals, x, y + 9, signalWidth)
         iconRow(model.links, x + signalWidth + 7, y + 9, width - signalWidth - 7)
         timeline(x, y + 65, width)

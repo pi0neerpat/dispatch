@@ -17,7 +17,7 @@ test('Overseer snapshot uses the cwf collector and preserves task inks', async (
   assert.equal(agentActive, false)
   assert.deepEqual(inspecting, [])
   assert.deepEqual(tasks.map((task) => taskState(task, new Set()).ink).sort(),
-    ['attention', 'attention', 'done', 'done', 'done', 'sre', 'sre', 'working', 'working', 'working'])
+    ['approval', 'attention', 'done', 'done', 'done', 'sre', 'sre', 'working', 'working', 'working'])
   assert.equal(taskState(tasks[0], new Set([tasks[0].key])).ink, 'inspecting')
   assert.equal(taskState({ ...tasks[2], needs: { level: 'alert' } }, new Set()).ink, 'attention')
   assert.equal(taskState(tasks.find((task) => task.step === 'verify'), new Set()).phase, 1)

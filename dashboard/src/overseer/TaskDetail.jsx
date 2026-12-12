@@ -14,7 +14,7 @@ const usd = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD
 
 const labels = { feedback: 'Send feedback', nudge: 'Nudge workflow', resume: 'Resume workflow' }
 const histories = [
-  ['events', 'Recent events'], ['sreHistory', 'SRE history'], ['overseerHistory', 'Overseer history'],
+  ['events', 'Events'], ['sreHistory', 'SRE'], ['overseerHistory', 'Overseer'],
 ]
 
 function historyRows(entries) {
@@ -104,8 +104,8 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
   const signals = [
     { id: 'model', icon: modelIcon, provider: model?.harness,
       tip: model ? `Workflow model · ${model.name}` : 'Workflow model unavailable' },
-    { id: 'sre', label: state.sre ? 'SRE active' : 'SRE not active', icon: 'activity', tip: state.sre ? 'SRE active' : 'SRE not active', active: state.sre },
-    { id: 'overseer', label: state.inspected ? 'Overseer inspecting' : 'Overseer not inspecting', icon: 'eye',
+    { id: 'sre', label: state.sre ? 'SRE active' : 'SRE not active', icon: 'sre', tip: state.sre ? 'SRE active' : 'SRE not active', active: state.sre },
+    { id: 'overseer', label: state.inspected ? 'Overseer inspecting' : 'Overseer not inspecting', icon: 'overseer',
       tip: state.inspected ? 'Overseer inspecting' : 'Overseer not inspecting', active: state.inspected },
   ]
   const fallback = task.click?.kind === 'pr' && /^https?:\/\//i.test(task.click.target) ? task.click.target : null
@@ -133,12 +133,10 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
   const customAction = textActions.includes(selected?.id) ? selected.id : textActions[0]
   const confirmDisabled = busy || (custom ? !message.trim() : !selected ||
     (selected.choice === undefined && selected.id !== 'resume'))
-  const needsAttention = ['alert', 'review'].includes(task.needs?.level)
-  const needsTitle = task.needs?.level === 'review' ? 'Review needed' : 'Attention needed'
   const responseLabel = textActions.includes('feedback') ? 'Review feedback' : 'Message'
   const request = requestActions.length ? {
-    question: prompt?.question || (needsAttention ? readable(task.needs.reason) || needsTitle : ''),
-    sender: (prompt?.sender ? prompt.sender === 'sre' : state.sre) ? 'activity' : 'eye',
+    question: prompt?.question || '',
+    sender: prompt?.sender ?? (state.sre ? 'sre' : 'overseer'),
     switchable: !!nextPrompt && !mutation.isPending,
     actions: requestActions.map((action) => ({ ...action, selected: !custom && selected?.id === action.id })),
     custom, canWrite: !!customAction, confirmDisabled, pending: mutation.isPending, sent,
@@ -148,8 +146,8 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
   const history = detail ? histories.map(([id, label]) => ({
     id, label, open: !!openHistory[id], rows: historyRows(detail[id] ?? []),
   })) : []
-  const summary = request ? {
-    label: request.question || requestActions[0].label,
+  const summary = request?.question ? {
+    label: request.question,
     options: choices,
     open: summaryOpen,
   } : null
@@ -177,7 +175,7 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
     setDraft({ id: !write && selected?.id === id && !custom ? null : id, message, custom: write })
   }
 
-  scene.current = { title, repo: task.repo || task.repo_key, ...state, status, expandedStatus,
+  scene.current = { title, repo: task.repo || task.repo_key, ...state, expandedStatus,
     signals, links, metrics, usageLabel, costCheckpoints, meanCost, timeline, wallSeconds: telemetry?.wallSeconds,
     history, summary, openTip, request, notice, error: mutation.isError || query.isError, perform, focused, wallLabel: metrics[0].value,
     inputHeight: () => input.current?.offsetHeight || 52,
@@ -276,9 +274,9 @@ export default function TaskDetail({ task, inspecting, returning, closeRef, onCl
         <div className="overseer-detail-mirror">
           {request?.question && <h3 aria-live="polite">{request.question}</h3>}
           {request && (nextPrompt ? <button type="button" disabled={!request.switchable}
-            aria-label={`${request.sender === 'activity' ? 'SRE' : 'Overseer'} request. Switch to ${nextPrompt.sender === 'sre' ? 'SRE' : 'Overseer'}`}
+            aria-label={`${request.sender === 'sre' ? 'SRE' : 'Overseer'} request. Switch to ${nextPrompt.sender === 'sre' ? 'SRE' : 'Overseer'}`}
             onClick={() => perform('reply-sender')} {...focus('reply-sender')} /> :
-            <span role="img" aria-label={request.sender === 'activity' ? 'SRE request' : 'Overseer request'} />)}
+            <span role="img" aria-label={request.sender === 'sre' ? 'SRE request' : 'Overseer request'} />)}
           {request?.actions.map(({ id, label, disabled, selected }) =>
             <button key={id} type="button" disabled={disabled} aria-pressed={selected}
               onClick={() => perform(id)} {...focus(id)}>{label}</button>)}

@@ -38,7 +38,8 @@ export function taskState(task, inspecting) {
       : /verify|verifying/.test(workflowStep) ? 1 : 0
   return {
     phase, inspected, sre,
-    ink: inspected ? 'inspecting' : attention ? 'attention' : sre ? 'sre' : complete || cancelled ? 'done' : 'working',
+    ink: inspected ? 'inspecting' : task.needs?.level === 'review' ? 'approval'
+      : attention ? 'attention' : sre ? 'sre' : complete || cancelled ? 'done' : 'working',
     status: cancelled ? 'Cancelled' : complete ? 'Complete' : attention ? 'Needs attention' : 'Working',
     glyph: cancelled ? '×' : complete ? '✓' : attention ? '▲' : '●',
   }

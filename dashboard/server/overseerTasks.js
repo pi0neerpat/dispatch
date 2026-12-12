@@ -1,9 +1,9 @@
 import { Router } from 'express'
-import { glob, realpath } from 'node:fs/promises'
+import { glob, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { readInboxKey } from './inbox.js'
-import { buildWorkflowSre, readJsonFile, readJsonlTail, readTaskDetail } from './observability.js'
+import { buildWorkflowSre, readJsonFile, readJsonlTail, readTaskDetail, readTextCapped } from './observability.js'
 import { cwfEnv, failure, httpError, route, run } from './process.js'
 import { nativeUsageReader, priceUsage, sessionId } from './sessionUsage.js'
 
@@ -11,6 +11,7 @@ const actions = ['reply', 'resume', 'nudge', 'feedback']
 const terminalStates = new Set(['cancelled', 'done', 'merged', 'terminal'])
 const complete = new Set([...terminalStates, 'cleanup'])
 const srePhases = new Set(['sre', 'sre_gate', 'sre_deploy'])
+const maxSpecBytes = 1_048_576
 
 const timestamp = (value) => {
   const parsed = typeof value === 'string' ? Date.parse(value) : NaN
@@ -50,6 +51,33 @@ function taskSpecUrl(task, origin) {
     if (/^plans\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.md$/i.test(file)) {
       return githubSpecUrl(`${origin}/blob/${revision}/${file}`)
     }
+  }
+  return null
+}
+
+function relativeSpec(root, path) {
+  if (typeof root !== 'string' || !isAbsolute(root)) return null
+  const file = relative(root, path)
+  return !file.startsWith(`..${sep}`) && !isAbsolute(file) && /\.md$/i.test(file) ? file : null
+}
+
+async function localTaskSpec(task) {
+  const path = task.spec?.path
+  if (typeof path !== 'string' || !isAbsolute(path)) return null
+  const { worktree, primary_checkout } = task
+  const worktreeFile = relativeSpec(worktree, path)
+  const repoName = typeof task.repo === 'string' && /^[\w.-]+\/([a-z0-9][\w.-]*)$/i.exec(task.repo)?.[1]
+  const sibling = worktreeFile && repoName ? resolve(dirname(worktree), repoName) : null
+  for (const [checkout, file] of [[worktree, worktreeFile],
+    [primary_checkout, relativeSpec(primary_checkout, path) ?? worktreeFile], [sibling, worktreeFile]]) {
+    if (typeof checkout !== 'string' || !isAbsolute(checkout) || !file) continue
+    try {
+      const root = await realpath(checkout)
+      const resolved = await realpath(resolve(root, file))
+      if (!relativeSpec(root, resolved)) continue
+      const info = await stat(resolved)
+      if (info.isFile() && info.size <= maxSpecBytes) return resolved
+    } catch { /* The checkout or spec may have been removed. */ }
   }
   return null
 }
@@ -323,6 +351,11 @@ function needsInbox(task) {
   return task.engine !== 'v2' ? !complete.has(task.state) : ['paused', 'ready_for_human'].includes(task.state)
 }
 
+function operatorQuestion(question, pauseReason) {
+  const code = typeof pauseReason === 'string' && /^\w+/.exec(pauseReason)?.[0]
+  return typeof question === 'string' && !(code && question.startsWith(`${code}:`)) ? question : ''
+}
+
 async function inbox(config, path, body) {
   const key = await readInboxKey(config)
   if (!key) throw httpError(424, 'cwf Inbox is unavailable')
@@ -379,25 +412,29 @@ export function router(config) {
     .get('/overseer/tasks/:repo/:taskId', route(async (req, res) => {
       const detail = await readDetail(config, req.params, true)
       const { task } = detail
-      const [overseerHistory, items, usage] = await Promise.all([
+      const telemetry = taskTelemetry(detail)
+      const [overseerHistory, items, usage, localSpec] = await Promise.all([
         readOverseerHistory(config, detail),
         needsInbox(task) ? inboxItems(config, task).catch(() => null) : [],
         recordedUsage(config, detail),
+        telemetry.specUrl ? null : localTaskSpec(task),
       ])
+      if (localSpec) telemetry.specUrl = `/api/overseer/tasks/${encodeURIComponent(detail.repo_key)}/${encodeURIComponent(detail.task_id)}/spec`
       const prompts = decisionItems(items ?? []).map(({ id, question, options, since, condition, sender }) => ({
-        id, question, options, since, sender: sender === 'sre' || condition === 'blocked' ? 'sre' : 'overseer',
+        id, question: operatorQuestion(question, task.pause_reason), options, since,
+        sender: sender === 'sre' || condition === 'blocked' ? 'sre' : 'overseer',
       }))
       const eligible = cliActions(task)
       if (prompts.length) eligible.push('reply')
       if (reviewItem(items ?? [])) eligible.push('feedback')
       const prompt = prompts[0] ?? (task.state === 'paused' && task.escalation?.question
-        ? { question: task.escalation.question, options: [], sender: 'sre' } : null)
+        ? { question: operatorQuestion(task.escalation.question, task.pause_reason), options: [], sender: 'sre' } : null)
       res.set('Cache-Control', 'no-store').json({
         task: {
           task_id: task.task_id, state: task.state, step: task.step, outcome: task.outcome, timestamps: task.timestamps,
           reviewFix: Boolean(task.product_feedback || task.last_review?.status === 'NEEDS_WORK'),
         },
-        telemetry: { ...taskTelemetry(detail), usage },
+        telemetry: { ...telemetry, usage },
         events: detail.events.slice(-12),
         sreHistory: readSreHistory(detail),
         overseerHistory,
@@ -406,6 +443,13 @@ export function router(config) {
         prompts,
         inboxUnavailable: items === null,
       })
+    }))
+    .get('/overseer/tasks/:repo/:taskId/spec', route(async (req, res) => {
+      const { task } = await readDetail(config, req.params)
+      const path = await localTaskSpec(task)
+      const file = path && await readTextCapped(path, maxSpecBytes)
+      if (!file || file.truncated) throw httpError(404, 'Spec not available')
+      res.set('Cache-Control', 'no-store').type('text/plain').send(file.text)
     }))
     .post('/overseer/tasks/:repo/:taskId/actions', route(async (req, res) => {
       const { action, message = '', choice, since, itemId } = req.body ?? {}

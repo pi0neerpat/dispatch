@@ -1,8 +1,9 @@
 .overseer {
   --overseer-working: #a9e8b8;
   --overseer-attention: #ef4444;
+  --overseer-approval: #b5a3cf;
   --overseer-inspecting: var(--brand-magenta);
-  --overseer-sre: var(--brand-yellow);
+  --overseer-sre: var(--brand-magenta);
   --overseer-done: #739288;
   --overseer-ink: #020806;
   --overseer-panel: #071711;
@@ -16,6 +17,7 @@
 
 .overseer [data-ink="working"] { --task-ink: var(--overseer-working); }
 .overseer [data-ink="attention"] { --task-ink: var(--overseer-attention); }
+.overseer [data-ink="approval"] { --task-ink: var(--overseer-approval); }
 .overseer [data-ink="inspecting"] { --task-ink: var(--overseer-inspecting); }
 .overseer [data-ink="sre"] { --task-ink: var(--overseer-sre); }
 .overseer [data-ink="done"] { --task-ink: var(--overseer-done); }

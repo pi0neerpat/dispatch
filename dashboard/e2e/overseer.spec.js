@@ -18,11 +18,15 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   const now = Date.now()
   const at = (seconds) => new Date(now + seconds * 1000).toISOString()
   mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, 'task.json'), JSON.stringify({
+  mkdirSync(join(dispatch.root, 'plans'))
+  const specPath = join(dispatch.root, 'plans', 'task.md')
+  writeFileSync(specPath, '# Workflow spec\n')
+  const task = {
     engine: 'v2', task_id, repo_key, state: 'paused', step: 'verify', pause_reason: 'needs_human',
     worktree: dispatch.root, timestamps: { created: at(-100) },
-    github_origin: 'https://github.com/example/repo', spec: { path: join(dispatch.root, 'plans', 'task.md'), revision: 'a'.repeat(40) },
-  }))
+    github_origin: 'https://github.com/example/repo', spec: { path: specPath },
+  }
+  writeFileSync(join(dir, 'task.json'), JSON.stringify(task))
   writeFileSync(join(dir, 'events.jsonl'), [
     { type: 'session_start', at: at(-81), phase: 'verify', session_id: 'verify-1', summary: 'Verification started' },
     { type: 'session_end', at: at(-21), phase: 'verify', session_id: 'verify-1' },
@@ -50,6 +54,8 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   await expect(orb.locator('canvas')).toBeVisible({ timeout: 30_000 })
   await expect(orb.getByRole('button')).toHaveCount(10, { timeout: 30_000 })
   await expect(orb.locator('.overseer-card[data-ink="attention"]').first()).toHaveCSS('color', 'rgb(239, 68, 68)')
+  await expect(orb.locator('.overseer-card[data-ink="approval"]').first()).toHaveCSS('color', 'rgb(181, 163, 207)')
+  await expect(orb.locator('.overseer-card[data-ink="sre"]').first()).toHaveCSS('color', 'rgb(246, 148, 237)')
   await expect(card).toBeVisible()
   await card.press('Enter')
   const detail = page.getByRole('region', { name: 'Workflow detail' })
@@ -63,7 +69,11 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   await expect(detail.getByTestId('task-status')).toHaveText('Needs attention')
   await expect(detail.getByRole('list', { name: 'Actual phase sessions in order' })).toContainText('verify')
   await expect(detail.getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', /\/pull\/85$/)
-  await expect(detail.getByRole('link', { name: 'Open spec' })).toHaveAttribute('href', /\/plans\/task\.md$/)
+  const spec = detail.getByRole('link', { name: 'Open spec' })
+  await expect(spec).toHaveAttribute('href', /\/api\/overseer\/tasks\/.+\/spec$/)
+  const specResponse = await page.request.get(dispatch.url + await spec.getAttribute('href'))
+  expect(specResponse.ok()).toBe(true)
+  expect(await specResponse.text()).toBe('# Workflow spec\n')
   const wallClock = detail.getByRole('button', { name: /^Wall clock:/ })
   await wallClock.press('Enter')
   await expect(wallClock).toHaveAttribute('aria-expanded', 'true')
@@ -85,16 +95,16 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   await expect(choice).toBeEnabled()
   await expect(confirm).toBeDisabled()
   await expect(response.getByRole('button', { name: 'Retry checks' })).toBeEnabled()
-  const recent = detail.getByRole('region', { name: 'Recent events' })
+  const recent = detail.getByRole('region', { name: 'Events', exact: true })
   await recent.getByRole('button').press('Enter')
   await expect(recent.getByRole('list')).toContainText('Verification started')
   appendFileSync(join(dir, 'events.jsonl'), JSON.stringify({ type: 'session_note', at: at(0), summary: 'Verification updated' }) + '\n')
   await expect(recent.getByRole('list')).toContainText('Verification updated', { timeout: 30_000 })
   await recent.getByRole('button').press('Enter')
-  const sre = detail.getByRole('region', { name: 'SRE history' })
+  const sre = detail.getByRole('region', { name: 'SRE', exact: true })
   await sre.getByRole('button').press('Enter')
   await expect(sre.getByRole('list')).toContainText('SRE passed')
-  const overseer = detail.getByRole('region', { name: 'Overseer history' })
+  const overseer = detail.getByRole('region', { name: 'Overseer', exact: true })
   await overseer.getByRole('button').press('Enter')
   await expect(overseer.getByRole('list')).toContainText('Overseer reviewed task')
   await overseer.getByRole('button').press('Enter')
@@ -120,6 +130,14 @@ test('Overseer opens a workflow from the WebGL orb and restores focus on Escape'
   await confirm.press('Enter')
   await expect(detail.getByRole('status')).toHaveText('Sent to cwf.', { timeout: 30_000 })
   expect(writes).toEqual([{ url: '/api/decide', body: { item_id: 'workflow:blocked', choice: 'Inspect checks' } }])
+  const generated = 'sre_strike_limit: repeated verification failure'
+  dispatch.setSnapshot(tasks.map((item) => item.task_id === task_id ? { ...item, needs: { level: 'alert', reason: generated } } : item))
+  writeFileSync(join(dir, 'task.json'), JSON.stringify({ ...task, pause_reason: 'sre_strike_limit', escalation: { question: generated } }))
+  dispatch.setInbox([])
+  await expect(response.getByRole('button', { name: 'Resume workflow' })).toBeEnabled()
+  await expect(summary).toHaveCount(0)
+  await expect(response.getByText(/sre.strike.limit/i)).toHaveCount(0)
+  dispatch.setSnapshot(tasks)
   writeFileSync(join(dir, 'task.json'), JSON.stringify({ engine: 'v2', repo_key, task_id, state: 'active', step: 'verify' }))
   await expect(detail.getByTestId('task-status')).toHaveText('Verifying')
   await expect(summary).toHaveCount(0, { timeout: 30_000 })
@@ -231,7 +249,7 @@ for (const hasAverages of [true, false]) {
     ]))
     await expect(detail.getByRole('region', { name: 'Operator requests' })).toHaveCount(0)
     await expect(detail.getByRole('region', { name: 'Operator response' })).toHaveCount(0)
-    expect(await page.evaluate(() => [...window.detailText].join(' '))).not.toMatch(/No pending request|cwf Inbox is unavailable|Stale question/)
+    expect(await page.evaluate(() => [...window.detailText].join(' '))).not.toMatch(/Needs attention|No pending request|cwf Inbox is unavailable|Stale question/)
     if (hasAverages) {
       await expect.poll(() => page.evaluate(() => window.timingMarkers.size)).toBeGreaterThanOrEqual(2)
       await detail.screenshot({ path: testInfo.outputPath('workflow-detail.png') })

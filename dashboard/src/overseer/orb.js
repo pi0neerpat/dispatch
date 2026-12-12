@@ -4,6 +4,8 @@ const radius = 118
 const turn = Math.PI * 2
 const coneHalfAngle = Math.PI / 4 * 0.8 * 0.82
 const occludedOpacity = 0.42
+const detailTransitionMs = 1600 / 1.5
+const requiresAttention = (ink) => ink === 'attention' || ink === 'approval'
 const coreStates = [
   { color: [114, 234, 255], radii: [1, 0.76, 0.51, 0.26] },
   { color: [84, 196, 255], radii: [1, 0.79, 0.60, 0.43, 0.28], glow: true },
@@ -64,7 +66,7 @@ export function mountOrb(P5, node, scene, onReturn, onUnavailable) {
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
   const root = node.parentElement
   const palette = getComputedStyle(root)
-  const inks = Object.fromEntries(['working', 'attention', 'sre', 'inspecting', 'done'].map((kind) =>
+  const inks = Object.fromEntries(['working', 'attention', 'approval', 'sre', 'inspecting', 'done'].map((kind) =>
     [kind, palette.getPropertyValue(`--overseer-${kind}`).trim()]))
   let observer, gl
   let sceneTime = 0
@@ -161,8 +163,10 @@ export function mountOrb(P5, node, scene, onReturn, onUnavailable) {
       p.noFill()
       gl.disable(gl.DEPTH_TEST)
       if (active) {
-        p.scale(reduced ? 1 : 1 + 0.07 * Math.sin(sceneTime / 220))
         p.strokeWeight(1.1)
+        p.stroke(255, 72, 82, 34)
+        drawWire(shells)
+        p.scale(0.9 * (reduced ? 1 : 1 + 0.07 * Math.sin(sceneTime / 220)))
         p.stroke(255, 105, 110, 60)
         drawWire(torus)
         p.scale(0.63)
@@ -218,11 +222,10 @@ export function mountOrb(P5, node, scene, onReturn, onUnavailable) {
       const { tasks, inspecting, agentActive, cards, selected, returning } = scene.current
       const reduced = motion.matches
       const workflows = tasks.map((task) => ({ key: task.key, ink: taskState(task, inspecting).ink }))
-      const hasAttention = workflows.some(({ ink }) => ink === 'attention')
+      const hasAttention = workflows.some(({ ink }) => requiresAttention(ink))
       const clock = p.millis()
       const delta = clock - (lastFrameAt ?? clock)
       lastFrameAt = clock
-      const duration = 1600
       if (zoom && zoom.key !== selected) zoom = undefined
       if (!zoom && selected && !returning && rods.has(selected)) {
         const direction = rods.get(selected).direction
@@ -240,11 +243,11 @@ export function mountOrb(P5, node, scene, onReturn, onUnavailable) {
       attentionBlend = blendTowards(attentionBlend, hasAttention)
       let progress = 0
       if (zoom) {
-        progress = reduced ? 1 : clamp((clock - zoom.started) / duration)
+        progress = reduced ? 1 : clamp((clock - zoom.started) / detailTransitionMs)
         if (returning) {
           zoom.returnAt ??= clock
           zoom.returnFrom ??= progress
-          progress = reduced ? 0 : clamp(zoom.returnFrom - (clock - zoom.returnAt) / duration)
+          progress = reduced ? 0 : clamp(zoom.returnFrom - (clock - zoom.returnAt) / detailTransitionMs)
         }
       } else if (reduced) {
         rotation = [-0.2, 0]
@@ -287,7 +290,7 @@ export function mountOrb(P5, node, scene, onReturn, onUnavailable) {
         const depth = Math.sin(index * 2.4) * 0.29
         const span = Math.sqrt(1 - depth ** 2)
         let direction = [Math.cos(bearing) * span, Math.sin(bearing) * span, depth]
-        const blend = blendTowards(rods.get(key)?.blend ?? 0, ink === 'attention')
+        const blend = blendTowards(rods.get(key)?.blend ?? 0, requiresAttention(ink))
         const isFocused = zoom?.key === key
         if (isFocused) direction = zoom.direction
         else if (blend > 0) {
