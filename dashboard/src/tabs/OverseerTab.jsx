@@ -81,6 +81,6 @@ export default function OverseerTab() {
       {task && <TaskDetail key={task.key} task={task} inspecting={inspecting} returning={returning}
         closeRef={close} onClose={() => setReturning(true)} />}
     </section>
-    <OverseerChat busy={agentActive} hidden={!!task} />
+    <OverseerChat busy={agentActive} />
   </div>
 }

@@ -30,7 +30,7 @@ async function post(path, body, type, signal) {
   return response
 }
 
-export default function OverseerChat({ busy, hidden }) {
+export default function OverseerChat({ busy }) {
   const client = useQueryClient()
   const { data: chat } = useQuery({ queryKey: chatKey, enabled: false, initialData: initialChat, gcTime: Infinity })
   const [input, setInput] = useState('')
@@ -155,7 +155,7 @@ export default function OverseerChat({ busy, hidden }) {
   const recording = mic === 'recording'
   const status = recording ? 'Recording…' : mic === 'transcribing' ? 'Transcribing…' : mic === 'requesting' ? 'Waiting for microphone…'
     : busy || chat.sending ? 'Overseer is working…' : ''
-  return <section className="overseer-chat" aria-label="Overseer chat" hidden={hidden}>
+  return <section className="overseer-chat" aria-label="Overseer chat">
     {hasMessages && expanded && <div id="overseer-messages" className="overseer-messages" ref={list} role="log" aria-label="Conversation">
       {chat.messages.filter(({ text }) => text).map(({ role, text }, index) => {
         const provider = role.toLowerCase()
